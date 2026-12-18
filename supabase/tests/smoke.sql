@@ -1,0 +1,28 @@
+\set ON_ERROR_STOP 1
+insert into auth.users(id) values ('11111111-1111-1111-1111-111111111111'),('22222222-2222-2222-2222-222222222222');
+update profiles set is_admin=true where id='22222222-2222-2222-2222-222222222222';
+select count(*) machines, (select count(*) from machine_states) states, (select coins from profiles limit 1) coins from machines;
+-- player context
+set role authenticated; select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+select count(*) as visible_machines from machines; -- expect 0 (RLS)
+select number, occupied, mine, games from get_hall() limit 2;
+select sit_machine((select id from get_hall() where number=101));
+select number, occupied, mine from get_hall() where number=101;
+do $$ begin perform admin_grant_coins('11111111-1111-1111-1111-111111111111', 100); raise exception 'should fail'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end $$;
+do $$ begin perform commit_game(null,null,0,null,null,null,0,null,false); raise exception 'should fail'; exception when insufficient_privilege then null; end $$;
+reset role;
+-- service commit
+set role service_role;
+select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',0,'{"mode":"NORMAL"}','{"x":1}','{"games":1}',-3,null,true) as coins_after_bet;
+select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',1,'{"mode":"NORMAL","games":1}',null,'{"games":1}',9,'{"game_no":1,"mode":"NORMAL","role":"BELL_1","flag":null,"bet":3,"pay":9,"stops":[1,2,3],"events":[]}',true) as coins_after_pay;
+do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',1,'{}',null,'{}',0,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'CONFLICT' then raise; end if; end $$;
+do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',2,'{}',null,'{}',-99999,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'COINS' then raise; end if; end $$;
+reset role;
+set role authenticated; select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+select admin_grant_coins('11111111-1111-1111-1111-111111111111', 500) as granted;
+select admin_add_machines(2, 3);
+update machines set setting=6 where number=101;
+select count(*) admin_visible, max(number) from machines;
+select stops, pay from spins;
+reset role;
+select 'ALL_OK';

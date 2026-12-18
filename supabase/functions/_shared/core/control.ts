@@ -1,0 +1,142 @@
+// リール停止制御（最大4コマの引き込み・蹴飛ばし）。押下位置と内部成立役から停止位置を決める。
+import { REEL_LEN, MAX_SLIP, mod, getWindow, evalWindows, type WinId, type Sym } from './reels.ts';
+import type { Role } from './roles.ts';
+
+export type Flag = 'BIG' | 'REG' | null;
+
+/** 第1停止リール(0/1/2)で正解が決まる押し順ベル */
+export const PUSH_BELL: Partial<Record<Role, number>> = { BELL_1: 0, BELL_2: 1, BELL_3: 2 };
+
+/** 優先順位付きの狙う役（先頭が最優先）。ここに無い役は揃えてはいけない。 */
+export function targetsFor(role: Role, flag: Flag, firstReel: number | null): WinId[] {
+  const t: WinId[] = [];
+  switch (role) {
+    case 'RP': t.push('RP'); break;
+    case 'BELL_CMN': t.push('BL'); break;
+    case 'BELL_1': case 'BELL_2': case 'BELL_3':
+      if (firstReel === null || firstReel === PUSH_BELL[role]) t.push('BL');
+      break;
+    case 'CH_W': t.push('CH_CORNER'); break;
+    case 'CH_S': t.push('CH_CENTER'); break;
+    case 'CR': t.push('CR'); break;
+    case 'CHANCE': t.push('CHANCE'); break;
+    case 'NONE': break;
+  }
+  if (flag) t.push(flag);
+  return t;
+}
+
+type Win3 = [Sym, Sym, Sym];
+
+/** 結果のスコア: 禁止役が揃う=-1, 何も揃わない=0, 目標役 i 番目=100-i */
+function scoreOf(wins: WinId[], targets: WinId[]): number {
+  let best = 0;
+  for (const w of wins) {
+    const i = targets.indexOf(w);
+    if (i < 0) return -1;
+    best = Math.max(best, 100 - i);
+  }
+  return best;
+}
+
+/**
+ * 1リール分の停止位置を決定する。
+ * stopped: 既に停止したリールの停止位置（未停止は null）
+ */
+export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[]): number {
+  let bestStop = mod(press), bestScore = -Infinity;
+  for (let s = 0; s <= MAX_SLIP; s++) {
+    const pos = mod(press - s);
+    const st = stopped.slice();
+    st[reel] = pos;
+    const sc = bestReachable(st, targets);
+    if (sc > bestScore) { bestScore = sc; bestStop = pos; }
+  }
+  return bestStop;
+}
+
+/** 残りリールの到達可能スコア。残り1リールなら最悪ケース（どこを押されても制御できるか）を重視 */
+function bestReachable(st: (number | null)[], targets: WinId[]): number {
+  const remain = st.filter(v => v === null).length;
+  if (remain === 1) {
+    const r = st.indexOf(null);
+    const w: Win3[] = st.map((v, i) => (v === null ? (null as unknown as Win3) : getWindow(i, v)));
+    let worst = Infinity, best = -1;
+    const cache: number[] = [];
+    for (let p = 0; p < REEL_LEN; p++) { w[r] = getWindow(r, p); cache[p] = scoreOf(evalWindows(w).wins, targets); }
+    for (let press = 0; press < REEL_LEN; press++) {
+      let b = -1;
+      for (let s = 0; s <= MAX_SLIP; s++) b = Math.max(b, cache[mod(press - s)]);
+      worst = Math.min(worst, b); best = Math.max(best, b);
+    }
+    // 最悪ケースを優先し、同点なら最良ケースで比較
+    return worst * 1000 + best;
+  }
+  if (remain === 2) {
+    // 第1停止: 次に押されるリール・位置の最悪ケースで評価（結果はキャッシュ）
+    const key = targets.join(',') + '|' + st.join(',');
+    const hit = FIRST_CACHE.get(key);
+    if (hit !== undefined) return hit;
+    let worst = Infinity;
+    for (let r = 0; r < 3; r++) {
+      if (st[r] !== null) continue;
+      for (let press = 0; press < REEL_LEN && worst > -Infinity; press++) {
+        let b = -Infinity;
+        for (let s = 0; s <= MAX_SLIP; s++) {
+          const st2 = st.slice(); st2[r] = mod(press - s);
+          b = Math.max(b, bestReachable(st2, targets));
+        }
+        worst = Math.min(worst, b);
+      }
+    }
+    const v = worst * 1000 + bestReachableAny(st, targets);
+    FIRST_CACHE.set(key, v);
+    return v;
+  }
+  return bestReachableAny(st, targets) * 1000;
+}
+
+const FIRST_CACHE = new Map<string, number>();
+
+function bestReachableAny(st: (number | null)[], targets: WinId[]): number {
+  const free = st.map((v, i) => (v === null ? i : -1)).filter(i => i >= 0);
+  const w: Win3[] = st.map((v, i) => (v === null ? (null as unknown as Win3) : getWindow(i, v)));
+  let best = -1;
+  const rec = (k: number) => {
+    if (best === 100) return;
+    if (k === free.length) {
+      const sc = scoreOf(evalWindows(w).wins, targets);
+      if (sc > best) best = sc;
+      return;
+    }
+    const r = free[k];
+    for (let p = 0; p < REEL_LEN; p++) { w[r] = getWindow(r, p); rec(k + 1); }
+  };
+  rec(0);
+  return best;
+}
+
+export interface Press { reel: number; pos: number }
+
+/** 押下順・押下位置から3リールの停止位置を求める */
+export function resolveStops(role: Role, flag: Flag, presses: Press[]): number[] {
+  const stopped: (number | null)[] = [null, null, null];
+  const firstReel = presses.length ? presses[0].reel : null;
+  const targets = targetsFor(role, flag, firstReel);
+  for (const p of presses) stopped[p.reel] = decideStop(p.reel, mod(Math.floor(p.pos)), stopped, targets);
+  return stopped as number[];
+}
+
+/** 押下データの検証（3リール・重複なし・範囲内） */
+export function validPresses(presses: unknown): presses is Press[] {
+  if (!Array.isArray(presses) || presses.length !== 3) return false;
+  const seen = new Set<number>();
+  for (const p of presses) {
+    if (!p || typeof p !== 'object') return false;
+    const { reel, pos } = p as Press;
+    if (![0, 1, 2].includes(reel) || seen.has(reel)) return false;
+    if (typeof pos !== 'number' || !Number.isFinite(pos) || pos < 0 || pos >= REEL_LEN) return false;
+    seen.add(reel);
+  }
+  return true;
+}

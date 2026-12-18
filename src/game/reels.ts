@@ -1,0 +1,179 @@
+// リール描画と回転・停止アニメーション
+import { STRIPS, REEL_LEN, mod, LINES, type Sym } from '@core/reels.ts';
+import { buildSprites, CELL_W, CELL_H, type Sprite } from './symbols.ts';
+
+export const SPEED = 21 * 80 / 60 / 1000; // 80rpm（コマ/ms）
+const GAP = 22;
+const PAD_Y = 26;
+export const REELS_W = CELL_W * 3 + GAP * 4;
+export const REELS_H = CELL_H * 3 + PAD_Y * 2;
+
+type RState = 'stop' | 'accel' | 'spin' | 'stopping' | 'bounce' | 'reverse';
+interface Reel { p: number; state: RState; t0: number; rem: number; target: number; onStop?: () => void }
+
+export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow';
+
+export class ReelView {
+  ctx: CanvasRenderingContext2D;
+  sprites: Record<Sym, Sprite>;
+  reels: Reel[];
+  flash: { kind: FlashKind; t0: number; until: number } = { kind: 'none', t0: 0, until: 0 };
+  wins: { line: number; color: string }[] = [];
+  winT0 = 0;
+  private last = performance.now();
+
+  constructor(public canvas: HTMLCanvasElement, initial: number[] = [3, 3, 3]) {
+    const scale = Math.min(3, (window.devicePixelRatio || 1) * 1.25);
+    canvas.width = Math.round(REELS_W * scale);
+    canvas.height = Math.round(REELS_H * scale);
+    this.ctx = canvas.getContext('2d')!;
+    this.ctx.scale(scale, scale);
+    this.sprites = buildSprites(scale);
+    this.reels = initial.map(p => ({ p, state: 'stop' as RState, t0: 0, rem: 0, target: p }));
+  }
+
+  spinning(i: number) { return this.reels[i].state !== 'stop' && this.reels[i].state !== 'bounce'; }
+  canStop(i: number) { return this.reels[i].state === 'spin'; }
+  allStopped() { return this.reels.every(r => r.state === 'stop' || r.state === 'bounce'); }
+  /** 押下時のコマ位置（中段に差し掛かっているコマ） */
+  pressPos(i: number) { return mod(Math.floor(this.reels[i].p)); }
+
+  start(delays = [0, 0, 0]) {
+    const now = performance.now();
+    this.wins = [];
+    this.reels.forEach((r, i) => { r.state = 'accel'; r.t0 = now + delays[i]; r.p = mod(Math.round(r.p)); r.target = r.p; });
+  }
+  /** フリーズ演出: ゆっくり逆回転 */
+  reverse() {
+    const now = performance.now();
+    this.reels.forEach(r => { r.state = 'reverse'; r.t0 = now; });
+  }
+  stop(i: number, target: number, onStop?: () => void) {
+    const r = this.reels[i];
+    r.target = target;
+    r.rem = mod(r.p - target);
+    if (r.rem > 5) r.rem -= REEL_LEN; // 安全策
+    r.state = 'stopping'; r.onStop = onStop;
+  }
+  /** サーバー確定位置へ補正（通常は一致） */
+  snap(stops: number[]) {
+    stops.forEach((s, i) => { const r = this.reels[i]; if (mod(Math.round(r.p)) !== s) { r.p = s; r.state = 'stop'; } });
+  }
+  setFlash(kind: FlashKind, ms = 3000) { const n = performance.now(); this.flash = { kind, t0: n, until: n + ms }; }
+  showWins(lines: { line: number; color: string }[]) { this.wins = lines; this.winT0 = performance.now(); }
+
+  update(now: number) {
+    const dt = Math.min(50, now - this.last);
+    this.last = now;
+    for (const r of this.reels) {
+      switch (r.state) {
+        case 'accel': {
+          const t = now - r.t0;
+          if (t < 0) break;
+          if (t < 90) r.p = r.target + 0.12 * Math.sin((t / 90) * Math.PI); // 始動時の戻り
+          else { const k = Math.min(1, (t - 90) / 160); r.p -= SPEED * dt * k; if (k >= 1) r.state = 'spin'; }
+          break;
+        }
+        case 'spin': r.p = mod(r.p - SPEED * dt); break;
+        case 'reverse': r.p = mod(r.p + SPEED * 0.12 * dt); break;
+        case 'stopping': {
+          r.rem -= SPEED * dt;
+          if (r.rem <= 0) { r.p = r.target; r.state = 'bounce'; r.t0 = now; r.onStop?.(); r.onStop = undefined; }
+          else r.p = mod(r.target + r.rem);
+          break;
+        }
+        case 'bounce': {
+          const t = (now - r.t0) / 110;
+          if (t >= 1) { r.p = r.target; r.state = 'stop'; }
+          else r.p = mod(r.target - 0.09 * Math.sin(t * Math.PI) * (1 - t));
+          break;
+        }
+      }
+    }
+  }
+
+  private lampColor(i: number, row: number, now: number): string | null {
+    const f = this.flash;
+    if (f.kind === 'none' || now > f.until) return null;
+    const t = now - f.t0;
+    switch (f.kind) {
+      case 'blink': return Math.floor(t / 120) % 2 ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.25)';
+      case 'dark': return 'rgba(0,0,0,0.88)';
+      case 'gold': return `rgba(255,200,40,${0.25 + 0.2 * Math.sin(t / 80)})`;
+      case 'rainbow': return `hsla(${(t / 4 + i * 60 + row * 40) % 360},100%,60%,0.45)`;
+      case 'flow': {
+        const k = Math.floor(t / 90) % 9;
+        return k === i * 3 + row ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.6)';
+      }
+    }
+    return null;
+  }
+
+  render(now: number) {
+    this.update(now);
+    const c = this.ctx;
+    c.clearRect(0, 0, REELS_W, REELS_H);
+    c.fillStyle = '#05060c';
+    c.fillRect(0, 0, REELS_W, REELS_H);
+    for (let i = 0; i < 3; i++) {
+      const r = this.reels[i];
+      const x = GAP + i * (CELL_W + GAP), y = PAD_Y;
+      c.save();
+      c.beginPath(); c.rect(x, y, CELL_W, CELL_H * 3); c.clip();
+      // 背景（バックライト）
+      const bg = c.createLinearGradient(x, 0, x + CELL_W, 0);
+      bg.addColorStop(0, '#d9dde6'); bg.addColorStop(0.5, '#ffffff'); bg.addColorStop(1, '#d9dde6');
+      c.fillStyle = bg; c.fillRect(x, y, CELL_W, CELL_H * 3);
+      const fast = r.state === 'spin' || r.state === 'reverse' || (r.state === 'stopping' && r.rem > 1.2) || (r.state === 'accel' && now - r.t0 > 160);
+      const base = Math.floor(r.p);
+      for (let k = base - 2; k <= base + 3; k++) {
+        const sym = STRIPS[i][mod(k)];
+        const sy = y + CELL_H * 1.5 + (k - r.p) * CELL_H - CELL_H / 2;
+        if (sy > y + CELL_H * 3 || sy + CELL_H < y) continue;
+        c.drawImage(fast ? this.sprites[sym].blur : this.sprites[sym].sharp, x, sy, CELL_W, CELL_H);
+      }
+      // ランプ演出（コマ単位）
+      for (let row = 0; row < 3; row++) {
+        const lc = this.lampColor(i, row, now);
+        if (lc) { c.fillStyle = lc; c.fillRect(x, y + row * CELL_H, CELL_W, CELL_H); }
+      }
+      // 円筒の陰影
+      const sh = c.createLinearGradient(0, y, 0, y + CELL_H * 3);
+      sh.addColorStop(0, 'rgba(0,0,0,0.55)'); sh.addColorStop(0.18, 'rgba(0,0,0,0.05)');
+      sh.addColorStop(0.82, 'rgba(0,0,0,0.05)'); sh.addColorStop(1, 'rgba(0,0,0,0.6)');
+      c.fillStyle = sh; c.fillRect(x, y, CELL_W, CELL_H * 3);
+      const gl = c.createLinearGradient(x, 0, x + CELL_W, 0);
+      gl.addColorStop(0, 'rgba(0,0,0,0.35)'); gl.addColorStop(0.15, 'rgba(255,255,255,0)'); gl.addColorStop(0.85, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.35)');
+      c.fillStyle = gl; c.fillRect(x, y, CELL_W, CELL_H * 3);
+      c.restore();
+      // 枠
+      c.strokeStyle = 'rgba(180,200,255,0.35)'; c.lineWidth = 2;
+      c.strokeRect(x - 1, y - 1, CELL_W + 2, CELL_H * 3 + 2);
+    }
+    // 入賞ライン
+    if (this.wins.length) {
+      const t = now - this.winT0;
+      const a = 0.55 + 0.45 * Math.sin(t / 90);
+      for (const w of this.wins) {
+        const ln = LINES[w.line];
+        c.save();
+        c.globalAlpha = a; c.strokeStyle = w.color; c.lineWidth = 7; c.lineCap = 'round';
+        c.shadowColor = w.color; c.shadowBlur = 18;
+        c.beginPath();
+        ln.forEach((row, i) => {
+          const px = GAP + i * (CELL_W + GAP) + CELL_W / 2, py = PAD_Y + row * CELL_H + CELL_H / 2;
+          i ? c.lineTo(px, py) : c.moveTo(px - CELL_W / 2 - GAP / 2, py);
+          if (i === 2) c.lineTo(px + CELL_W / 2 + GAP / 2, py);
+        });
+        c.stroke(); c.restore();
+      }
+    }
+    // 有効ライン表示（左右の小ランプ）
+    c.fillStyle = 'rgba(255,220,120,0.8)';
+    for (let row = 0; row < 3; row++) {
+      const py = PAD_Y + row * CELL_H + CELL_H / 2;
+      c.beginPath(); c.arc(GAP / 2, py, 4, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(REELS_W - GAP / 2, py, 4, 0, Math.PI * 2); c.fill();
+    }
+  }
+}

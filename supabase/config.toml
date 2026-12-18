@@ -1,0 +1,8 @@
+# Supabase CLI 設定（supabase link 後に使用）
+project_id = "astral-link-slot"
+
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.slot]
+verify_jwt = true
