@@ -86,7 +86,7 @@ async function dash(main: HTMLElement) {
       <div class="kpi"><b>${tot.big} / ${tot.reg} / ${tot.at}</b><span>BIG / REG / AT</span></div>
     </div></div>
     <div class="adm-card"><h2>設定別 実績</h2><table class="adm"><tr><th class="l">設定</th><th>台数</th><th>総回転</th><th>実機械割</th></tr>${bySetting}</table>
-    <p class="note">理論値（シミュレーション・完全攻略時）: 設定1 約98% 〜 設定6 約107%</p></div>`;
+    <p class="note">理論値（シミュレーション・完全攻略時）: 設定1 約99% 〜 設定6 約109%</p></div>`;
 }
 
 async function machines(main: HTMLElement) {

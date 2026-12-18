@@ -54,8 +54,8 @@ export const SETTING = {
   czChance: [0.18, 0.185, 0.19, 0.20, 0.21, 0.22],
   czAny: [1 / 1600, 1 / 1560, 1 / 1500, 1 / 1420, 1 / 1340, 1 / 1250],
   czMult: [0.58, 0.60, 0.63, 0.67, 0.72, 0.80],
-  postBig: [0.30, 0.31, 0.32, 0.34, 0.37, 0.41],
-  postReg: [0.10, 0.10, 0.11, 0.12, 0.13, 0.14],
+  postBig: [0.22, 0.24, 0.27, 0.31, 0.35, 0.40],
+  postReg: [0.07, 0.08, 0.09, 0.11, 0.12, 0.14],
   odChance: [0.15, 0.15, 0.16, 0.17, 0.18, 0.20],
   addWeak: [0.30, 0.30, 0.31, 0.32, 0.33, 0.35],
   ljRate: [0.08, 0.085, 0.09, 0.10, 0.11, 0.12],
@@ -308,10 +308,11 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
   const bonusWin = ev.wins.includes('BIG') ? 'BIG' : ev.wins.includes('REG') ? 'REG' : null;
   if (bonusWin && s.flag === bonusWin) {
     const cur = s.mode;
+    const flagAt = s.flagAt;
     s.flag = null; s.flagAt = false;
     if (cur === 'NORMAL' || cur === 'CZ') {
       s.bonusAfter = 'NORMAL';
-      s.bonusAt = s.bonusAt || s.flagAt;
+      s.bonusAt = s.bonusAt || flagAt;
       s.sinceHit = 0;
     } else {
       s.bonusAfter = cur === 'LJ' ? 'AT' : cur;
