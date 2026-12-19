@@ -21,7 +21,12 @@
 - [x] バグ修正: CZ 中に天井カウンタが800を超える不具合 → CZ 中の天井到達で CZ 成功（テスト追加、11件合格、機械割 設定1≈99.0%〜設定6≈110.0%）
 - [x] バグ修正: ボーナス後AT抽選が反映されない不具合 → 修正後に機械割再調整（設定1≈99.1% 〜 設定6≈109.4%）
 
+- [x] フロント公開: Render 静的サイト https://astral-link-slot.onrender.com （管理: /admin.html）
+  - ブランチ `claude/epic-franklin-nqqj3y` への push で自動デプロイ（build: `npm ci && npm run build`, publish: `dist`）
+  - 公開サイトの表示・Supabase 接続・コンソールエラー0件を確認。ゲストはダッシュボードで匿名サインイン有効化まで不可（エラー表示は正常）
+
 ## 未検証・未実施
+- [ ] Supabase Auth の Site URL を公開 URL に設定（メール確認リンクの戻り先。未設定だと localhost に飛ぶ）
 - [ ] 本番接続のブラウザ UI 通し確認（API レベルの結合テストは合格済み）
 - [ ] 匿名サインイン（ゲスト）の有効化: ダッシュボード Authentication → Sign In / Providers で手動設定が必要
 - [ ] 管理者アカウントの付与（README の SQL）
@@ -31,5 +36,4 @@
 
 ## 次の作業
 1. 匿名サインイン有効化 → build 版で本番接続のブラウザ UI 確認
-2. フロントのホスティング（Vercel / Netlify / Cloudflare Pages 等）
 3. 実機 iPad での操作感の調整

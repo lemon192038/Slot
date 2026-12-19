@@ -6,6 +6,10 @@
 > 実在機種（例: 他社の版権パチスロ）のキャラクター・映像・サウンド・演出を複製したものではありません。
 > 6号機AT機に近いゲーム性（CZ → AT → 上位AT、ボーナス、上乗せ特化、天井、有利区間）をオリジナルで実装しています。
 
+## 公開URL
+- ゲーム: https://astral-link-slot.onrender.com
+- 管理コンソール: https://astral-link-slot.onrender.com/admin.html
+
 ## 主な機能
 | 機能 | 内容 |
 |---|---|
