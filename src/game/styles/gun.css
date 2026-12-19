@@ -18,10 +18,10 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .m-gun .logo { font: 900 46px/1 "Arial Black", sans-serif; letter-spacing: 3px; color: #2a1a08; text-shadow: 0 2px 0 #f4e4c0; }
 .m-gun .mode-name { font-size: 15px; font-weight: 800; color: #4a2a00; margin-top: 4px; }
-.m-gun .btn-exit { position: absolute; left: 16px; top: 8px; z-index: 6; font-size: 15px; padding: 5px 12px; border-radius: 14px; background: #1a1c1e; color: #ffcf80; border: 1px solid #ff8a1f; }
+.m-gun .btn-exit { position: absolute; left: 12px; top: 6px; z-index: 6; font-size: 24px; padding: 6px 16px; min-height: 44px; border-radius: 14px; background: #1a1c1e; color: #ffcf80; border: 1px solid #ff8a1f; }
 .m-gun .cab-tools { position: absolute; right: 16px; top: 8px; z-index: 3; display: flex; gap: 6px; align-items: center; }
-.m-gun .cab-tools .num { font-weight: 800; color: #ffcf80; background: #1a1c1e; padding: 4px 10px; border-radius: 12px; }
-.m-gun .cab-tools button { width: 34px; height: 30px; border-radius: 10px; background: #1a1c1e; color: #fff; border: 1px solid #666; }
+.m-gun .cab-tools .num { font-weight: 800; font-size: 22px; color: #ffcf80; background: #1a1c1e; padding: 6px 12px; border-radius: 12px; }
+.m-gun .cab-tools button { width: 52px; height: 46px; font-size: 22px; border-radius: 10px; background: #1a1c1e; color: #fff; border: 1px solid #666; }
 
 .m-gun .cab-main { position: relative; height: 770px; display: flex; padding: 0 22px; }
 .m-gun .side-l { width: 74px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 360px; }

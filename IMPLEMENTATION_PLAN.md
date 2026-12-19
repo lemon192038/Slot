@@ -1,12 +1,13 @@
 # 実装計画
 
 ## 構成
-- `supabase/functions/_shared/core/` … リール配列・入賞判定・スベリ制御(control)・抽選テーブル(roles)・状態遷移(machine)
+- `supabase/functions/_shared/core/` … リール配列・入賞判定・スベリ制御(control)・抽選テーブル(roles)・状態遷移（機種別: v1.ts 初代 / machine.ts PARTY / gun.ts IRON SIGHT、models.ts がレジストリ）
 - `supabase/functions/_shared/server.ts` … GameServer（state / lever / settle / leave）。Store インターフェース越しに DB 操作
 - `supabase/functions/slot/` … Edge Function（Supabase Store 実装）
 - `supabase/migrations/` … テーブル・RLS・RPC（get_hall / sit_machine / commit_game / admin_*）
 - `src/backend/` … Backend 抽象（Supabase / ローカルデモ）
-- `src/game/` … 図柄描画・リール・液晶演出・サウンド・遊技画面
+- `src/game/` … 図柄描画(symbols, skin別)・リール(reels, テーマ別)・サウンド、機種別画面 `src/game/{v1,v2,gun}/`、筐体CSS `src/game/styles/`
+- Edge Function デプロイ: MCP では `npx esbuild supabase/functions/slot/index.ts --bundle --format=esm --external:npm:*` で1ファイル化して送ると確実
 - `src/main.ts` … ログイン・ホール、`src/admin/` … 管理コンソール
 
 ## 依存順
