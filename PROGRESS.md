@@ -13,12 +13,16 @@
 
 - [x] Supabase 本番プロジェクト `astral-link-slot`（ref: tmtwkmfuxlexcuezveyg, 東京）作成
   - マイグレーション2本適用（init / harden_grants）、20台・初期設定投入、関数権限を確認（anon不可・commit_gameはservice_roleのみ）
-  - Edge Function `slot` v1 デプロイ（ACTIVE, verify_jwt）
+  - Edge Function `slot` v2 デプロイ（ACTIVE, verify_jwt）
   - `.env.production` に URL / publishable key を設定（`npm run build` で本番接続）
+- [x] 本番結合テスト（一時テストユーザーで実施後に削除・台データもリセット済み）
+  - 44項目合格: ログイン、初期1000枚付与、ホール20台、設定値非公開、RLS（machines直読み不可・commit_game不可・自分のコイン改ざん不可）、未着席レバー拒否、着席→30G 遊技でコイン整合、不正停止データ拒否、DB残高一致、ログ記録、離席、保留中の再レバーで同一抽選（引き直し不可）
+  - 応答時間: Edge Function のリージョン未指定だと中央値約2.4〜2.7秒 → `ap-northeast-1` 固定で中央値約0.4秒（最大約2.9秒、コールドスタート時）。クライアントで固定済み（`VITE_SUPABASE_FUNCTION_REGION` で変更可）
+- [x] バグ修正: CZ 中に天井カウンタが800を超える不具合 → CZ 中の天井到達で CZ 成功（テスト追加、11件合格、機械割 設定1≈99.0%〜設定6≈110.0%）
 - [x] バグ修正: ボーナス後AT抽選が反映されない不具合 → 修正後に機械割再調整（設定1≈99.1% 〜 設定6≈109.4%）
 
 ## 未検証・未実施
-- [ ] 本番 Supabase での結合テスト（このコンテナからは *.supabase.co への通信が許可されておらず未実施）
+- [ ] 本番接続のブラウザ UI 通し確認（API レベルの結合テストは合格済み）
 - [ ] 匿名サインイン（ゲスト）の有効化: ダッシュボード Authentication → Sign In / Providers で手動設定が必要
 - [ ] 管理者アカウントの付与（README の SQL）
 - [ ] 実機 iPad Safari での操作確認（音・タッチ遅延）
@@ -26,5 +30,6 @@
 - [ ] 管理コンソールの Supabase 環境での動作（ローカルデモでは台設定変更・台追加・メダル付与・ログ・設定画面を Playwright で確認済み）
 
 ## 次の作業
-1. 匿名サインイン有効化 → `npm run dev -- --mode production` か build 版で本番接続の動作確認 → Edge Function ログ確認
-2. 実機 iPad での操作感の調整
+1. 匿名サインイン有効化 → build 版で本番接続のブラウザ UI 確認
+2. フロントのホスティング（Vercel / Netlify / Cloudflare Pages 等）
+3. 実機 iPad での操作感の調整

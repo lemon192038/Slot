@@ -17,6 +17,13 @@ describe('状態遷移', () => {
     expect(r.state.mode === 'AT' || r.state.mode === 'OD').toBe(true);
     expect(r.events.some(e => e.t === 'AT_START')).toBe(true);
   });
+  it('CZ中に天井到達でもAT当選（天井カウンタが800を超えない）', () => {
+    const st: MState = { ...initialState(), mode: 'CZ', czLeft: 5, ceiling: CEILING - 1 };
+    const d = lever(st, 1, () => 0.99);
+    const r = applyStops(st, d, [10, 10, 10], () => 0.99);
+    expect(r.state.ceiling).toBeLessThanOrEqual(CEILING);
+    expect(r.state.mode === 'AT' || r.state.mode === 'OD' || r.state.bonusAt).toBe(true);
+  });
   it('リプレイ後は次ゲームのベットが0', () => {
     const st: MState = { ...initialState(), replay: true };
     expect(lever(st, 1, Math.random).bet).toBe(0);

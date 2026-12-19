@@ -18,7 +18,9 @@ export class SupabaseBackend implements Backend {
   }
 
   private async call<T>(action: string, machineId: string, extra: object = {}): Promise<T> {
-    const { data, error } = await this.sb.functions.invoke('slot', { body: { action, machineId, ...extra } });
+    // DB と同じ東京リージョンで実行（未指定だと呼び出し元に近いリージョンで動き、DB 往復が遅くなる）
+    const region = (import.meta.env.VITE_SUPABASE_FUNCTION_REGION as string | undefined) || 'ap-northeast-1';
+    const { data, error } = await this.sb.functions.invoke('slot', { region: region as never, body: { action, machineId, ...extra } });
     if (error) {
       let body: { error?: string; message?: string } = {};
       try { body = await (error as { context?: Response }).context?.json() ?? {}; } catch { /* ignore */ }

@@ -126,7 +126,8 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     else if (rng() < SETTING.czAny[si]) acts.push({ t: 'CZ' });
   } else if (mode === 'CZ') {
     const base: Record<Role, number> = { NONE: 0.02, RP: 0.03, BELL_1: 0.04, BELL_2: 0.04, BELL_3: 0.04, BELL_CMN: 0.15, CH_W: 0.4, CR: 0.5, CHANCE: 0.7, CH_S: 1 };
-    if (newFlag || rng() < base[role] * SETTING.czMult[si]) acts.push({ t: 'CZ_WIN' });
+    // CZ 中も天井カウンタは進むため、天井到達時は CZ 成功扱い
+    if (newFlag || st.ceiling + 1 >= CEILING || rng() < base[role] * SETTING.czMult[si]) acts.push({ t: 'CZ_WIN' });
   } else if (inBonus) {
     const p: Partial<Record<Role, number>> = { CH_W: 0.25, CR: 0.33, CHANCE: 1, CH_S: 1 };
     const hit = rng() < (p[role] ?? 1 / 80);
