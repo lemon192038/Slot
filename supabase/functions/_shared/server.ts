@@ -140,8 +140,8 @@ export class GameServer {
   }
 
   async settle(userId: string, machineId: string, presses: unknown): Promise<SettleResponse> {
-    if (!validPresses(presses)) throw new GameError('BAD_REQUEST', '停止データが不正です');
     const { m, row } = await this.load(machineId);
+    if (!validPresses(presses, getModel(m.model).reels.len)) throw new GameError('BAD_REQUEST', '停止データが不正です');
     if (!row.pending || row.pending.user_id !== userId) throw new GameError('NO_GAME', '進行中のゲームがありません');
     return this.finish(m, row, userId, presses, true);
   }

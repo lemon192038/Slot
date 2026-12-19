@@ -8,7 +8,8 @@ import { drawRole, isBell, TABLES, fill, RARES, type Role } from './roles.ts';
 // 本機の通常時テーブル（押し順ベルをやや抑えたベース: 約31G/50枚）
 const NORMAL_TABLE = fill([['RP', 8978], ['BELL_1', 5450], ['BELL_2', 5450], ['BELL_3', 5450], ['BELL_CMN', 1638], ...RARES]);
 import { PUSH_BELL, resolveStops, type Flag, type Press } from './control.ts';
-import { evaluate, type EvalResult } from './reels.ts';
+import { evaluate, IRON_REELS, type EvalResult } from './reels.ts';
+export const REELS = IRON_REELS;
 
 export type Mode = 'NORMAL' | 'CHG' | 'CZ' | 'EP' | 'AT' | 'SC' | 'LAC' | 'SP' | 'PB' | 'UAT';
 export type SpKind = 'NB' | 'UNB' | 'WP' | 'SA' | 'BE';
@@ -320,7 +321,7 @@ export type GameEvent =
 export interface SettleResult { stops: number[]; eval: EvalResult; pay: number; state: MState; events: GameEvent[] }
 
 export function settle(st0: MState, d: Decision, presses: Press[], rng: Rng, setting = 1): SettleResult {
-  return applyStops(st0, d, resolveStops(d.role, d.flag, presses), rng, setting);
+  return applyStops(st0, d, resolveStops(d.role, d.flag, presses, IRON_REELS), rng, setting);
 }
 
 // 設定示唆: AT終了画面とトロフィー（[示唆, 最低設定, 重み]）
@@ -331,7 +332,7 @@ const END_SCREENS: [string, number, number][] = [
 const TROPHIES: ['bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow', number][] = [['bronze', 2], ['silver', 3], ['gold', 4], ['bolt', 5], ['rainbow', 6]];
 
 export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, setting = 1): SettleResult {
-  const ev = evaluate(stops);
+  const ev = evaluate(stops, IRON_REELS);
   const s: MState = { ...st0 };
   const events: GameEvent[] = [];
   const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;

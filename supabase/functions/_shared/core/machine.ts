@@ -4,7 +4,8 @@
 // AT差枚消化 → (権利あり)ファイナルジャッジ → 勝利で上位AT ASTRAL RUSH(純増約7.2枚) → 差枚消化後はファイナルジャッジへ(勝率アップ)
 import { drawRole, isBell, TABLES, type Role } from './roles.ts';
 import { PUSH_BELL, resolveStops, type Flag, type Press } from './control.ts';
-import { evaluate, type EvalResult } from './reels.ts';
+import { evaluate, ASTRAL_REELS, type EvalResult } from './reels.ts';
+export const REELS = ASTRAL_REELS;
 
 export type Mode = 'NORMAL' | 'CHG' | 'CZ' | 'EP' | 'BIG' | 'REG' | 'AT' | 'BTL' | 'OD' | 'LJ' | 'UAT';
 export const MODE_NAMES: Record<Mode, string> = {

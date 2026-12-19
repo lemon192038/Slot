@@ -59,7 +59,7 @@ describe('GameServer', () => {
       const lv = await g.lever('u1', 'm1');
       const first = lv.decision.navi ?? Math.floor(Math.random() * 3);
       const order = [first, ...[0, 1, 2].filter(x => x !== first)];
-      await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 21) })));
+      await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 20) })));
       const s = t.s.state as unknown as MState;
       seen.add(s.mode);
       if (s.mode === 'AT' || s.mode === 'UAT') expect(s.remain).toBeGreaterThan(0);
@@ -91,7 +91,7 @@ describe('機種ごとのサーバー処理', () => {
         coins -= lv.decision.bet;
         const first = lv.decision.navi ?? Math.floor(Math.random() * 3);
         const order = [first, ...[0, 1, 2].filter(x => x !== first)];
-        const r = await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 21) })));
+        const r = await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 20) })));
         coins += r.result.pay;
         expect(r.coins).toBe(coins);
         expect(getModel(model).modeNames[t.s.state.mode]).toBeTruthy();

@@ -1,8 +1,8 @@
 // リール描画と回転・停止アニメーション
-import { STRIPS, REEL_LEN, mod, LINES, type Sym } from '@core/reels.ts';
+import { ASTRAL_REELS, IRON_REELS, LINES, type Sym, type ReelSet } from '@core/reels.ts';
 import { buildSprites, CELL_W, CELL_H, type Sprite, type Skin } from './symbols.ts';
 
-export const SPEED = 21 * 80 / 60 / 1000; // 80rpm（コマ/ms）
+export const SPEED = 21 * 80 / 60 / 1000; // 80rpm（コマ/ms, 21コマ基準）
 export const GAP = 22;
 export const PAD_Y = 26;
 export const REELS_W = CELL_W * 3 + GAP * 4;
@@ -16,11 +16,12 @@ export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow';
 export interface ReelTheme {
   outer: [string, string, string]; cell: [string, string, string]; shade: [string, string]; frame: string; frameW: number; lamp: string;
   skin: Skin;
+  set: ReelSet;
 }
 export const THEMES: Record<'neon' | 'pastel' | 'iron', ReelTheme> = {
-  neon: { outer: ['#05060c', '#05060c', '#05060c'], cell: ['#d9dde6', '#ffffff', '#d9dde6'], shade: ['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.6)'], frame: 'rgba(180,200,255,0.35)', frameW: 2, lamp: 'rgba(255,220,120,0.8)', skin: 'astral' },
-  pastel: { outer: ['#ffd1e6', '#fff0f7', '#ffd1e6'], cell: ['#f3dbe8', '#fffafd', '#f3dbe8'], shade: ['rgba(120,40,90,0.4)', 'rgba(120,40,90,0.45)'], frame: '#ff9cc8', frameW: 3, lamp: '#ff5fa2', skin: 'astral' },
-  iron: { outer: ['rgba(10,12,10,0.35)', 'rgba(10,12,10,0.15)', 'rgba(10,12,10,0.35)'], cell: ['#d8d4c8', '#fbf8ef', '#d8d4c8'], shade: ['rgba(20,15,5,0.55)', 'rgba(20,15,5,0.6)'], frame: '#c98a2b', frameW: 2, lamp: '#ff9a1f', skin: 'iron' },
+  neon: { outer: ['#05060c', '#05060c', '#05060c'], cell: ['#d9dde6', '#ffffff', '#d9dde6'], shade: ['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.6)'], frame: 'rgba(180,200,255,0.35)', frameW: 2, lamp: 'rgba(255,220,120,0.8)', skin: 'astral', set: ASTRAL_REELS },
+  pastel: { outer: ['#ffd1e6', '#fff0f7', '#ffd1e6'], cell: ['#f3dbe8', '#fffafd', '#f3dbe8'], shade: ['rgba(120,40,90,0.4)', 'rgba(120,40,90,0.45)'], frame: '#ff9cc8', frameW: 3, lamp: '#ff5fa2', skin: 'astral', set: ASTRAL_REELS },
+  iron: { outer: ['rgba(10,12,10,0.35)', 'rgba(10,12,10,0.15)', 'rgba(10,12,10,0.35)'], cell: ['#d8d4c8', '#fbf8ef', '#d8d4c8'], shade: ['rgba(20,15,5,0.55)', 'rgba(20,15,5,0.6)'], frame: '#c98a2b', frameW: 2, lamp: '#ff9a1f', skin: 'iron', set: IRON_REELS },
 };
 
 export class ReelView {
@@ -31,6 +32,8 @@ export class ReelView {
   wins: { line: number; color: string }[] = [];
   winT0 = 0;
   private last = performance.now();
+  private speed: number;
+  private mod: (n: number) => number;
 
   constructor(public canvas: HTMLCanvasElement, initial: number[] = [3, 3, 3], public theme: ReelTheme = THEMES.pastel) {
     const scale = Math.min(3, (window.devicePixelRatio || 1) * 1.25);
@@ -39,6 +42,8 @@ export class ReelView {
     this.ctx = canvas.getContext('2d')!;
     this.ctx.scale(scale, scale);
     this.sprites = buildSprites(scale, theme.skin);
+    this.mod = theme.set.mod;
+    this.speed = theme.set.len * 80 / 60 / 1000;
     this.reels = initial.map(p => ({ p, state: 'stop' as RState, t0: 0, rem: 0, target: p }));
   }
 
@@ -46,12 +51,12 @@ export class ReelView {
   canStop(i: number) { return this.reels[i].state === 'spin'; }
   allStopped() { return this.reels.every(r => r.state === 'stop' || r.state === 'bounce'); }
   /** 押下時のコマ位置（中段に差し掛かっているコマ） */
-  pressPos(i: number) { return mod(Math.floor(this.reels[i].p)); }
+  pressPos(i: number) { return this.mod(Math.floor(this.reels[i].p)); }
 
   start(delays = [0, 0, 0]) {
     const now = performance.now();
     this.wins = [];
-    this.reels.forEach((r, i) => { r.state = 'accel'; r.t0 = now + delays[i]; r.p = mod(Math.round(r.p)); r.target = r.p; });
+    this.reels.forEach((r, i) => { r.state = 'accel'; r.t0 = now + delays[i]; r.p = this.mod(Math.round(r.p)); r.target = r.p; });
   }
   /** フリーズ演出: ゆっくり逆回転 */
   reverse() {
@@ -61,19 +66,20 @@ export class ReelView {
   stop(i: number, target: number, onStop?: () => void) {
     const r = this.reels[i];
     r.target = target;
-    r.rem = mod(r.p - target);
-    if (r.rem > 5) r.rem -= REEL_LEN; // 安全策
+    r.rem = this.mod(r.p - target);
+    if (r.rem > 5) r.rem -= this.theme.set.len; // 安全策
     r.state = 'stopping'; r.onStop = onStop;
   }
   /** サーバー確定位置へ補正（通常は一致） */
   snap(stops: number[]) {
-    stops.forEach((s, i) => { const r = this.reels[i]; if (mod(Math.round(r.p)) !== s) { r.p = s; r.state = 'stop'; } });
+    stops.forEach((s, i) => { const r = this.reels[i]; if (this.mod(Math.round(r.p)) !== s) { r.p = s; r.state = 'stop'; } });
   }
   setFlash(kind: FlashKind, ms = 3000) { const n = performance.now(); this.flash = { kind, t0: n, until: n + ms }; }
   showWins(lines: { line: number; color: string }[]) { this.wins = lines; this.winT0 = performance.now(); }
 
   update(now: number) {
     const dt = Math.min(50, now - this.last);
+    const mod = this.mod, SPEED = this.speed;
     this.last = now;
     for (const r of this.reels) {
       switch (r.state) {
@@ -140,7 +146,7 @@ export class ReelView {
       const fast = r.state === 'spin' || r.state === 'reverse' || (r.state === 'stopping' && r.rem > 1.2) || (r.state === 'accel' && now - r.t0 > 160);
       const base = Math.floor(r.p);
       for (let k = base - 2; k <= base + 3; k++) {
-        const sym = STRIPS[i][mod(k)];
+        const sym = this.theme.set.strips[i][this.mod(k)];
         const sy = y + CELL_H * 1.5 + (k - r.p) * CELL_H - CELL_H / 2;
         if (sy > y + CELL_H * 3 || sy + CELL_H < y) continue;
         c.drawImage(fast ? this.sprites[sym].blur : this.sprites[sym].sharp, x, sy, CELL_W, CELL_H);

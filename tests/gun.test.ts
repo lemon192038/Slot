@@ -3,10 +3,11 @@ import {
   initialState, applyStops, lever, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
-import { evaluate } from '../supabase/functions/_shared/core/index.ts';
+import { evaluate, IRON_REELS } from '../supabase/functions/_shared/core/index.ts';
 
-const NO_WIN = [0, 0, 3];
-const BELL = (() => { for (let a = 0; a < 21; a++) for (let b = 0; b < 21; b++) for (let c = 0; c < 21; c++) { const e = evaluate([a, b, c]); if (e.wins.length === 1 && e.wins[0] === 'BL') return [a, b, c]; } throw new Error('no bell'); })();
+const find = (ok: (w: string[]) => boolean) => { const L = IRON_REELS.len; for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) { const e = evaluate([a, b, c], IRON_REELS); if (ok(e.wins)) return [a, b, c]; } throw new Error('not found'); };
+const NO_WIN = find(w => w.length === 0);
+const BELL = find(w => w.length === 1 && w[0] === 'BL');
 const dec = (st: MState, acts: Decision['acts'], role: Decision['role'] = 'NONE', extra: Partial<Decision> = {}): Decision =>
   ({ role, tier: null, flag: null, newFlag: false, flagAt: false, freeze: false, bet: 3, mode: st.mode, navi: null, aim: null, circles: null, acts, ...extra });
 const base = (p: Partial<MState>): MState => ({ ...initialState(), shortCeil: false, czGoal: 500, ...p });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveStops, evaluate, PUSH_BELL, type Role, type Flag, type WinId } from '../supabase/functions/_shared/core/index.ts';
+import { resolveStops, evaluate, PUSH_BELL, IRON_REELS, type Role, type Flag, type WinId } from '../supabase/functions/_shared/core/index.ts';
 
 const ROLES: Role[] = ['NONE', 'RP', 'BELL_1', 'BELL_2', 'BELL_3', 'BELL_CMN', 'CH_W', 'CH_S', 'CR', 'CHANCE'];
 const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -46,4 +46,34 @@ describe('リール制御', () => {
     const ev = evaluate(resolveStops('NONE', 'BIG', [0, 1, 2].map(r => ({ reel: r, pos: sevens[r] }))));
     expect(ev.wins).toContain('BIG');
   });
+});
+
+describe('IRON SIGHT リール制御（20コマ）', () => {
+  const S = IRON_REELS, L = S.len;
+  it('配列は20コマ×3', () => { expect(L).toBe(20); expect(S.strips.every(x => x.length === 20)).toBe(true); });
+  it('全押し順・全押し位置: 成立外の役は揃わない／リプレイ・ベル・押し順正解ベルは必ず揃う', () => {
+    for (const role of ['NONE', 'RP', 'BELL_1', 'BELL_2', 'BELL_3', 'BELL_CMN'] as Role[]) {
+      for (const o of ORDERS) for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) {
+        const p = [a, b, c];
+        const ev = evaluate(resolveStops(role, null, o.map(r => ({ reel: r, pos: p[r] })), S), S);
+        const ok = allowed(role, null, o[0]);
+        for (const w of ev.wins) expect(ok.has(w), `${role} ${o} ${p} -> ${w}`).toBe(true);
+        if (role === 'RP' || role === 'BELL_CMN' || (PUSH_BELL[role] !== undefined && o[0] === PUSH_BELL[role])) expect(ev.wins.length, `${role} ${o} ${p}`).toBe(1);
+        if (role === 'NONE') expect(ev.wins.length).toBe(0);
+      }
+    }
+  }, 300_000);
+  it('レア役（チェリー・スイカ・チャンス目）は禁止役が揃わず、狙えば揃う', () => {
+    for (const role of ['CH_W', 'CH_S', 'CR', 'CHANCE'] as Role[]) {
+      let got = 0;
+      for (const o of ORDERS) for (let a = 0; a < L; a++) for (let b = 0; b < L; b += 3) for (let c = 0; c < L; c += 3) {
+        const p = [a, b, c];
+        const ev = evaluate(resolveStops(role, null, o.map(r => ({ reel: r, pos: p[r] })), S), S);
+        const ok = allowed(role, null, o[0]);
+        for (const w of ev.wins) expect(ok.has(w), `${role} ${o} ${p} -> ${w}`).toBe(true);
+        if (ev.wins.length) got++;
+      }
+      expect(got, role).toBeGreaterThan(0);
+    }
+  }, 300_000);
 });

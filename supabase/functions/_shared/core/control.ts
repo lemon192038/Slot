@@ -1,5 +1,5 @@
 // リール停止制御（最大4コマの引き込み・蹴飛ばし）。押下位置と内部成立役から停止位置を決める。
-import { REEL_LEN, MAX_SLIP, mod, getWindow, evalWindows, type WinId, type Sym } from './reels.ts';
+import { MAX_SLIP, ASTRAL_REELS, evalWindows, type WinId, type Sym, type ReelSet } from './reels.ts';
 import type { Role } from './roles.ts';
 
 export type Flag = 'BIG' | 'REG' | null;
@@ -43,27 +43,30 @@ function scoreOf(wins: WinId[], targets: WinId[]): number {
  * 1リール分の停止位置を決定する。
  * stopped: 既に停止したリールの停止位置（未停止は null）
  */
-export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[]): number {
+export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[], set: ReelSet = ASTRAL_REELS): number {
+  const mod = set.mod;
   let bestStop = mod(press), bestScore = -Infinity;
   for (let s = 0; s <= MAX_SLIP; s++) {
     const pos = mod(press - s);
     const st = stopped.slice();
     st[reel] = pos;
-    const sc = bestReachable(st, targets);
+    const sc = bestReachable(st, targets, set);
     if (sc > bestScore) { bestScore = sc; bestStop = pos; }
   }
   return bestStop;
 }
 
 /** 残りリールの到達可能スコア。残り1リールなら最悪ケース（どこを押されても制御できるか）を重視 */
-function bestReachable(st: (number | null)[], targets: WinId[]): number {
+function bestReachable(st: (number | null)[], targets: WinId[], set: ReelSet): number {
+  const { mod, len: REEL_LEN } = set;
+  const getWindow = (r: number, p: number) => set.windows[r][p];
   const remain = st.filter(v => v === null).length;
   if (remain === 1) {
     const r = st.indexOf(null);
     const w: Win3[] = st.map((v, i) => (v === null ? (null as unknown as Win3) : getWindow(i, v)));
     let worst = Infinity, best = -1;
     const cache: number[] = [];
-    for (let p = 0; p < REEL_LEN; p++) { w[r] = getWindow(r, p); cache[p] = scoreOf(evalWindows(w).wins, targets); }
+    for (let p = 0; p < REEL_LEN; p++) { w[r] = getWindow(r, p); cache[p] = scoreOf(evalWindows(w, set).wins, targets); }
     for (let press = 0; press < REEL_LEN; press++) {
       let b = -1;
       for (let s = 0; s <= MAX_SLIP; s++) b = Math.max(b, cache[mod(press - s)]);
@@ -74,7 +77,7 @@ function bestReachable(st: (number | null)[], targets: WinId[]): number {
   }
   if (remain === 2) {
     // 第1停止: 次に押されるリール・位置の最悪ケースで評価（結果はキャッシュ）
-    const key = targets.join(',') + '|' + st.join(',');
+    const key = set.id + '|' + targets.join(',') + '|' + st.join(',');
     const hit = FIRST_CACHE.get(key);
     if (hit !== undefined) return hit;
     let worst = Infinity;
@@ -84,33 +87,34 @@ function bestReachable(st: (number | null)[], targets: WinId[]): number {
         let b = -Infinity;
         for (let s = 0; s <= MAX_SLIP; s++) {
           const st2 = st.slice(); st2[r] = mod(press - s);
-          b = Math.max(b, bestReachable(st2, targets));
+          b = Math.max(b, bestReachable(st2, targets, set));
         }
         worst = Math.min(worst, b);
       }
     }
-    const v = worst * 1000 + bestReachableAny(st, targets);
+    const v = worst * 1000 + bestReachableAny(st, targets, set);
     FIRST_CACHE.set(key, v);
     return v;
   }
-  return bestReachableAny(st, targets) * 1000;
+  return bestReachableAny(st, targets, set) * 1000;
 }
 
 const FIRST_CACHE = new Map<string, number>();
 
-function bestReachableAny(st: (number | null)[], targets: WinId[]): number {
+function bestReachableAny(st: (number | null)[], targets: WinId[], set: ReelSet): number {
+  const getWindow = (r: number, p: number) => set.windows[r][p];
   const free = st.map((v, i) => (v === null ? i : -1)).filter(i => i >= 0);
   const w: Win3[] = st.map((v, i) => (v === null ? (null as unknown as Win3) : getWindow(i, v)));
   let best = -1;
   const rec = (k: number) => {
     if (best === 100) return;
     if (k === free.length) {
-      const sc = scoreOf(evalWindows(w).wins, targets);
+      const sc = scoreOf(evalWindows(w, set).wins, targets);
       if (sc > best) best = sc;
       return;
     }
     const r = free[k];
-    for (let p = 0; p < REEL_LEN; p++) { w[r] = getWindow(r, p); rec(k + 1); }
+    for (let p = 0; p < set.len; p++) { w[r] = getWindow(r, p); rec(k + 1); }
   };
   rec(0);
   return best;
@@ -119,23 +123,23 @@ function bestReachableAny(st: (number | null)[], targets: WinId[]): number {
 export interface Press { reel: number; pos: number }
 
 /** 押下順・押下位置から3リールの停止位置を求める */
-export function resolveStops(role: Role, flag: Flag, presses: Press[]): number[] {
+export function resolveStops(role: Role, flag: Flag, presses: Press[], set: ReelSet = ASTRAL_REELS): number[] {
   const stopped: (number | null)[] = [null, null, null];
   const firstReel = presses.length ? presses[0].reel : null;
   const targets = targetsFor(role, flag, firstReel);
-  for (const p of presses) stopped[p.reel] = decideStop(p.reel, mod(Math.floor(p.pos)), stopped, targets);
+  for (const p of presses) stopped[p.reel] = decideStop(p.reel, set.mod(Math.floor(p.pos)), stopped, targets, set);
   return stopped as number[];
 }
 
 /** 押下データの検証（3リール・重複なし・範囲内） */
-export function validPresses(presses: unknown): presses is Press[] {
+export function validPresses(presses: unknown, len = ASTRAL_REELS.len): presses is Press[] {
   if (!Array.isArray(presses) || presses.length !== 3) return false;
   const seen = new Set<number>();
   for (const p of presses) {
     if (!p || typeof p !== 'object') return false;
     const { reel, pos } = p as Press;
     if (![0, 1, 2].includes(reel) || seen.has(reel)) return false;
-    if (typeof pos !== 'number' || !Number.isFinite(pos) || pos < 0 || pos >= REEL_LEN) return false;
+    if (typeof pos !== 'number' || !Number.isFinite(pos) || pos < 0 || pos >= len) return false;
     seen.add(reel);
   }
   return true;

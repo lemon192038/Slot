@@ -1,19 +1,20 @@
 // 機械割シミュレータ: node --experimental-strip-types scripts/sim.ts [games] [setting] [model=v2|v1|gun]
 // 理想的なプレイヤー（AT中はナビ通り、通常時の押し順はランダム、レア役・7は完全目押し）を想定。
-import { getModel, targetsFor, evaluate, REEL_LEN } from '../supabase/functions/_shared/core/index.ts';
+import { getModel, targetsFor, evaluate } from '../supabase/functions/_shared/core/index.ts';
 import { applyStops as v2Apply } from '../supabase/functions/_shared/core/machine.ts';
 import { applyStops as v1Apply } from '../supabase/functions/_shared/core/v1.ts';
 import { applyStops as gunApply } from '../supabase/functions/_shared/core/gun.ts';
 
-const byKey = new Map<string, number[]>();
-for (let a = 0; a < REEL_LEN; a++) for (let b = 0; b < REEL_LEN; b++) for (let c = 0; c < REEL_LEN; c++) {
-  const k = evaluate([a, b, c]).wins.slice().sort().join('+');
-  if (!byKey.has(k)) byKey.set(k, [a, b, c]);
-}
 const games = Number(process.argv[2] ?? 2_000_000);
 const only = process.argv[3] && process.argv[3] !== 'all' ? [Number(process.argv[3])] : [1, 2, 3, 4, 5, 6];
 const modelId = process.argv[4] ?? 'v2';
 const model = getModel(modelId);
+const RS = model.reels, L = RS.len;
+const byKey = new Map<string, number[]>();
+for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) {
+  const k = evaluate([a, b, c], RS).wins.slice().sort().join('+');
+  if (!byKey.has(k)) byKey.set(k, [a, b, c]);
+}
 // deno-lint-ignore no-explicit-any
 const apply: any = modelId === 'gun' ? gunApply : modelId === 'v1' ? v1Apply : v2Apply;
 for (const setting of only) {

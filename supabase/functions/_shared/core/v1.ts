@@ -2,7 +2,8 @@
 import { drawRole, isBell, isRare, TABLES, fill, RARES, type Role } from './roles.ts';
 
 import { PUSH_BELL, resolveStops, type Flag, type Press } from './control.ts';
-import { evaluate, type EvalResult } from './reels.ts';
+import { evaluate, ASTRAL_REELS, type EvalResult } from './reels.ts';
+export const REELS = ASTRAL_REELS;
 
 // 初代仕様のAT中テーブル: RT(リプレイ高確率)+ベル優遇（純増約2.7枚/G）
 const AT_TABLE = fill([['RP', 30000], ['BELL_1', 9500], ['BELL_2', 9500], ['BELL_3', 9500], ['BELL_CMN', 1638], ...RARES]);
