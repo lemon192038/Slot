@@ -1,10 +1,10 @@
 // リール描画と回転・停止アニメーション
 import { STRIPS, REEL_LEN, mod, LINES, type Sym } from '@core/reels.ts';
-import { buildSprites, CELL_W, CELL_H, type Sprite } from './symbols.ts';
+import { buildSprites, CELL_W, CELL_H, type Sprite, type Skin } from './symbols.ts';
 
 export const SPEED = 21 * 80 / 60 / 1000; // 80rpm（コマ/ms）
-const GAP = 22;
-const PAD_Y = 26;
+export const GAP = 22;
+export const PAD_Y = 26;
 export const REELS_W = CELL_W * 3 + GAP * 4;
 export const REELS_H = CELL_H * 3 + PAD_Y * 2;
 
@@ -12,6 +12,16 @@ type RState = 'stop' | 'accel' | 'spin' | 'stopping' | 'bounce' | 'reverse';
 interface Reel { p: number; state: RState; t0: number; rem: number; target: number; onStop?: () => void }
 
 export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow';
+
+export interface ReelTheme {
+  outer: [string, string, string]; cell: [string, string, string]; shade: [string, string]; frame: string; frameW: number; lamp: string;
+  skin: Skin;
+}
+export const THEMES: Record<'neon' | 'pastel' | 'iron', ReelTheme> = {
+  neon: { outer: ['#05060c', '#05060c', '#05060c'], cell: ['#d9dde6', '#ffffff', '#d9dde6'], shade: ['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.6)'], frame: 'rgba(180,200,255,0.35)', frameW: 2, lamp: 'rgba(255,220,120,0.8)', skin: 'astral' },
+  pastel: { outer: ['#ffd1e6', '#fff0f7', '#ffd1e6'], cell: ['#f3dbe8', '#fffafd', '#f3dbe8'], shade: ['rgba(120,40,90,0.4)', 'rgba(120,40,90,0.45)'], frame: '#ff9cc8', frameW: 3, lamp: '#ff5fa2', skin: 'astral' },
+  iron: { outer: ['rgba(10,12,10,0.35)', 'rgba(10,12,10,0.15)', 'rgba(10,12,10,0.35)'], cell: ['#d8d4c8', '#fbf8ef', '#d8d4c8'], shade: ['rgba(20,15,5,0.55)', 'rgba(20,15,5,0.6)'], frame: '#c98a2b', frameW: 2, lamp: '#ff9a1f', skin: 'iron' },
+};
 
 export class ReelView {
   ctx: CanvasRenderingContext2D;
@@ -22,13 +32,13 @@ export class ReelView {
   winT0 = 0;
   private last = performance.now();
 
-  constructor(public canvas: HTMLCanvasElement, initial: number[] = [3, 3, 3]) {
+  constructor(public canvas: HTMLCanvasElement, initial: number[] = [3, 3, 3], public theme: ReelTheme = THEMES.pastel) {
     const scale = Math.min(3, (window.devicePixelRatio || 1) * 1.25);
     canvas.width = Math.round(REELS_W * scale);
     canvas.height = Math.round(REELS_H * scale);
     this.ctx = canvas.getContext('2d')!;
     this.ctx.scale(scale, scale);
-    this.sprites = buildSprites(scale);
+    this.sprites = buildSprites(scale, theme.skin);
     this.reels = initial.map(p => ({ p, state: 'stop' as RState, t0: 0, rem: 0, target: p }));
   }
 
@@ -114,7 +124,8 @@ export class ReelView {
     const c = this.ctx;
     c.clearRect(0, 0, REELS_W, REELS_H);
     const og = c.createLinearGradient(0, 0, 0, REELS_H);
-    og.addColorStop(0, '#ffd1e6'); og.addColorStop(0.5, '#fff0f7'); og.addColorStop(1, '#ffd1e6');
+    const T = this.theme;
+    og.addColorStop(0, T.outer[0]); og.addColorStop(0.5, T.outer[1]); og.addColorStop(1, T.outer[2]);
     c.fillStyle = og;
     c.fillRect(0, 0, REELS_W, REELS_H);
     for (let i = 0; i < 3; i++) {
@@ -124,7 +135,7 @@ export class ReelView {
       c.beginPath(); c.rect(x, y, CELL_W, CELL_H * 3); c.clip();
       // 背景（バックライト）
       const bg = c.createLinearGradient(x, 0, x + CELL_W, 0);
-      bg.addColorStop(0, '#f3dbe8'); bg.addColorStop(0.5, '#fffafd'); bg.addColorStop(1, '#f3dbe8');
+      bg.addColorStop(0, T.cell[0]); bg.addColorStop(0.5, T.cell[1]); bg.addColorStop(1, T.cell[2]);
       c.fillStyle = bg; c.fillRect(x, y, CELL_W, CELL_H * 3);
       const fast = r.state === 'spin' || r.state === 'reverse' || (r.state === 'stopping' && r.rem > 1.2) || (r.state === 'accel' && now - r.t0 > 160);
       const base = Math.floor(r.p);
@@ -141,15 +152,15 @@ export class ReelView {
       }
       // 円筒の陰影
       const sh = c.createLinearGradient(0, y, 0, y + CELL_H * 3);
-      sh.addColorStop(0, 'rgba(120,40,90,0.4)'); sh.addColorStop(0.18, 'rgba(0,0,0,0.03)');
-      sh.addColorStop(0.82, 'rgba(0,0,0,0.03)'); sh.addColorStop(1, 'rgba(120,40,90,0.45)');
+      sh.addColorStop(0, T.shade[0]); sh.addColorStop(0.18, 'rgba(0,0,0,0.04)');
+      sh.addColorStop(0.82, 'rgba(0,0,0,0.04)'); sh.addColorStop(1, T.shade[1]);
       c.fillStyle = sh; c.fillRect(x, y, CELL_W, CELL_H * 3);
       const gl = c.createLinearGradient(x, 0, x + CELL_W, 0);
       gl.addColorStop(0, 'rgba(0,0,0,0.35)'); gl.addColorStop(0.15, 'rgba(255,255,255,0)'); gl.addColorStop(0.85, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.35)');
       c.fillStyle = gl; c.fillRect(x, y, CELL_W, CELL_H * 3);
       c.restore();
       // 枠
-      c.strokeStyle = '#ff9cc8'; c.lineWidth = 3;
+      c.strokeStyle = T.frame; c.lineWidth = T.frameW;
       c.strokeRect(x - 1, y - 1, CELL_W + 2, CELL_H * 3 + 2);
     }
     // 入賞ライン
@@ -171,7 +182,7 @@ export class ReelView {
       }
     }
     // 有効ライン表示（左右の小ランプ）
-    c.fillStyle = '#ff5fa2';
+    c.fillStyle = T.lamp;
     for (let row = 0; row < 3; row++) {
       const py = PAD_Y + row * CELL_H + CELL_H / 2;
       c.beginPath(); c.arc(GAP / 2, py, 4, 0, Math.PI * 2); c.fill();

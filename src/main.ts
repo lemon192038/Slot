@@ -1,13 +1,21 @@
 // エントリ: ログイン → ホール（台選択） → 遊技
 import './styles.css';
 import { getBackend, type HallMachine, type Session } from './backend/index.ts';
-import { MachineScreen } from './game/play.ts';
 import { sound } from './game/audio.ts';
-import { MODE_NAMES, type Mode } from '@core/machine.ts';
+import { getModel, MODEL_NAMES, type ModelId } from '@core/index.ts';
+
+interface Screen { destroy(): void }
+type ScreenCtor = new (root: HTMLElement, b: typeof backend, id: string, label: string, onExit: (m?: string) => void) => Screen;
+/** 機種ごとの遊技画面（必要になった時点で読み込む） */
+const SCREENS: Record<ModelId, () => Promise<ScreenCtor>> = {
+  v1: () => import('./game/v1/play.ts').then(m => m.MachineScreen as unknown as ScreenCtor),
+  v2: () => import('./game/v2/play.ts').then(m => m.MachineScreen as unknown as ScreenCtor),
+  gun: () => import('./game/gun/play.ts').then(m => m.MachineScreen as unknown as ScreenCtor),
+};
 
 const backend = getBackend();
 const app = document.getElementById('app')!;
-let current: MachineScreen | null = null;
+let current: Screen | null = null;
 let hallTimer = 0;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -62,20 +70,21 @@ function loginView(msg?: string) {
   });
 }
 
-const MODE_BADGE: Record<string, string> = { NORMAL: '', CHG: 'cz', CZ: 'cz', EP: 'cz', BIG: 'big', REG: 'reg', AT: 'at', BTL: 'at', OD: 'at', UAT: 'uat', LJ: 'at' };
+const MODE_BADGE: Record<string, string> = { NORMAL: '', CHG: 'cz', CZ: 'cz', EP: 'cz', BIG: 'big', REG: 'reg', AT: 'at', BTL: 'at', OD: 'at', UAT: 'uat', LJ: 'at', SC: 'at', LAC: 'at', SP: 'at', PB: 'uat' };
 
 function card(m: HallMachine) {
   const status = !m.enabled ? '<span class="st off">停止中</span>' : m.mine ? '<span class="st mine">あなたの台</span>' : m.occupied ? '<span class="st busy">遊技中</span>' : '<span class="st free">空き台</span>';
   const hist = m.history.slice(0, 6).map(h => `<i class="h-${h.t.toLowerCase()}" title="${h.t} ${h.g}G">${h.t}</i>`).join('');
-  const modeName = m.mode !== 'NORMAL' && m.occupied ? `<span class="badge ${MODE_BADGE[m.mode] ?? ''}">${MODE_NAMES[m.mode as Mode] ?? m.mode}</span>` : '';
+  const modeName = m.mode !== 'NORMAL' && m.occupied ? `<span class="badge ${MODE_BADGE[m.mode] ?? ''}">${getModel(m.model).modeNames[m.mode] ?? m.mode}</span>` : '';
+  const gun = m.model === 'gun';
   return `
-  <button class="mcard ${!m.enabled || (m.occupied && !m.mine) ? 'disabled' : ''}" data-id="${m.id}" data-num="${m.number}">
+  <button class="mcard model-${m.model} ${!m.enabled || (m.occupied && !m.mine) ? 'disabled' : ''}" data-id="${m.id}" data-num="${m.number}" data-model="${m.model}">
     <div class="mtop"><span class="mnum">${m.number}</span>${status}</div>
-    <div class="mname">${esc(m.name)} ${modeName}</div>
+    <div class="mname">${m.name === MODEL_NAMES[m.model as ModelId] ? '' : `<span class="mkind">${MODEL_NAMES[m.model as ModelId] ?? ''}</span> `}${esc(m.name)} ${modeName}</div>
     <div class="counter">
       <div><b>${m.since_hit}</b><span>現在</span></div>
-      <div class="c-big"><b>${m.big}</b><span>BIG</span></div>
-      <div class="c-reg"><b>${m.reg}</b><span>REG</span></div>
+      ${gun ? `<div class="c-cz"><b>${m.cz}</b><span>CZ</span></div><div class="c-uat"><b>${m.uat}</b><span>上位</span></div>`
+    : `<div class="c-big"><b>${m.big}</b><span>BIG</span></div><div class="c-reg"><b>${m.reg}</b><span>REG</span></div>`}
       <div class="c-at"><b>${m.at}</b><span>AT</span></div>
     </div>
     <div class="total">総回転 ${m.games.toLocaleString()}G</div>
@@ -118,7 +127,8 @@ async function hallView(s: Session, msg?: string) {
       if (!ok) { flash('この台は他のプレイヤーが遊技中です'); await load(); return; }
       clearInterval(hallTimer);
       app.innerHTML = '';
-      current = new MachineScreen(app, backend, b.dataset.id!, `${b.dataset.num}番台`, (m?: string) => { current = null; void route(m); });
+      const Ctor = await (SCREENS[b.dataset.model as ModelId] ?? SCREENS.v2)();
+      current = new Ctor(app, backend, b.dataset.id!, `${b.dataset.num}番台`, (m?: string) => { current = null; void route(m); });
     } catch (err) { flash((err as Error).message); }
   });
   await load();

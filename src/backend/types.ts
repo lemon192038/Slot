@@ -6,12 +6,12 @@ export interface Session { userId: string; name: string; coins: number; isAdmin:
 
 export interface HallMachine {
   id: string; number: number; name: string; enabled: boolean; occupied: boolean; mine: boolean;
-  games: number; since_hit: number; big: number; reg: number; at: number; uat: number; mode: string;
+  games: number; since_hit: number; big: number; reg: number; at: number; uat: number; mode: string; model: string; cz: number;
   history: { t: string; g: number; at: string }[];
 }
 
 export interface AdminMachine {
-  id: string; number: number; name: string; setting: number; enabled: boolean;
+  id: string; number: number; name: string; setting: number; enabled: boolean; model: string;
   occupied_by: string | null; occupied_at: string | null;
   stats: Stats; mode: string; since_hit: number; pending: boolean;
 }
@@ -23,8 +23,8 @@ export interface SpinRow {
 
 export interface AdminApi {
   machines(): Promise<AdminMachine[]>;
-  updateMachine(id: string, patch: Partial<{ setting: number; enabled: boolean; name: string }>): Promise<void>;
-  addMachines(count: number, setting: number, name: string): Promise<void>;
+  updateMachine(id: string, patch: Partial<{ setting: number; enabled: boolean; name: string; model: string }>): Promise<void>;
+  addMachines(count: number, setting: number, name: string, model?: string): Promise<void>;
   deleteMachine(id: string): Promise<void>;
   resetMachine(id: string, keepState: boolean): Promise<void>;
   users(): Promise<AdminUser[]>;

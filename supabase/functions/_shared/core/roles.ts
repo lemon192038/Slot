@@ -12,9 +12,9 @@ export const isBell = (r: Role) => r === 'BELL_1' || r === 'BELL_2' || r === 'BE
 
 export type Table = [Role, number][];
 
-const RARES: Table = [['CH_W', 819], ['CH_S', 218], ['CR', 728], ['CHANCE', 328]];
+export const RARES: Table = [['CH_W', 819], ['CH_S', 218], ['CR', 728], ['CHANCE', 328]];
 
-function fill(t: Table): Table {
+export function fill(t: Table): Table {
   const used = t.reduce((s, [, w]) => s + w, 0);
   if (used > 65536) throw new Error('table overflow');
   return [...t, ['NONE', 65536 - used]];

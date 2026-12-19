@@ -1,6 +1,6 @@
 // ローカルデモ用バックエンド: Supabase未設定時に、同じサーバーロジック(GameServer)をブラウザ内で実行する。
 import { GameServer, GameError, emptyStats, normalizeState, normalizeStats, SEAT_TIMEOUT_MS, type Store, type StateRow, type MachineRow, type Pending, type SpinLog } from '@server';
-import type { Press } from '@core/index.ts';
+import { MODEL_NAMES, type Press, type ModelId } from '@core/index.ts';
 import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow } from './types.ts';
 
 interface LUser { id: string; email: string; password: string; name: string; coins: number; isAdmin: boolean; created_at: string; guest: boolean }
@@ -13,14 +13,16 @@ interface LDb {
   seq: number;
 }
 
-const KEY = 'astral-link-db-v1';
+const KEY = 'astral-link-db-v2';
+/** 初期配置: 101〜106 初代 / 107〜113 PARTY / 114〜120 IRON SIGHT */
+export const seedModel = (num: number): ModelId => num <= 106 ? 'v1' : num <= 113 ? 'v2' : 'gun';
 const SESSION_KEY = 'astral-link-session';
 const uid = () => crypto.randomUUID();
 
 function seed(): LDb {
   const settings = [1, 1, 2, 1, 3, 1, 2, 4, 1, 1, 5, 2, 1, 3, 1, 6, 1, 2, 1, 4];
   const machines: MachineRow[] = settings.map((s, i) => ({
-    id: uid(), number: 101 + i, name: 'ASTRAL LINK', setting: s, enabled: true, occupied_by: null, occupied_at: null,
+    id: uid(), number: 101 + i, name: MODEL_NAMES[seedModel(101 + i)], model: seedModel(101 + i), setting: s, enabled: true, occupied_by: null, occupied_at: null,
   }));
   const states: LDb['states'] = {};
   for (const m of machines) states[m.id] = { state: {}, pending: null, version: 0, stats: {} };
@@ -43,7 +45,8 @@ export class LocalBackend implements Backend {
       getMachine: async id => this.db.machines.find(m => m.id === id) ?? null,
       getState: async id => {
         const s = this.db.states[id];
-        return s ? { machine_id: id, state: normalizeState(s.state), pending: s.pending, version: s.version, stats: normalizeStats(s.stats) } as StateRow : null;
+        const m = this.db.machines.find(x => x.id === id);
+        return s ? { machine_id: id, state: normalizeState(s.state, m?.model), pending: s.pending, version: s.version, stats: normalizeStats(s.stats) } as StateRow : null;
       },
       getCoins: async id => this.user(id).coins,
       commit: async a => {
@@ -122,12 +125,12 @@ export class LocalBackend implements Backend {
     const me = localStorage.getItem(SESSION_KEY);
     return this.db.machines.slice().sort((a, b) => a.number - b.number).map(m => {
       const s = this.db.states[m.id];
-      const st = normalizeState(s?.state), stats = normalizeStats(s?.stats);
+      const st = normalizeState(s?.state, m.model), stats = normalizeStats(s?.stats);
       const live = !!m.occupied_by && !!m.occupied_at && Date.now() - Date.parse(m.occupied_at) < SEAT_TIMEOUT_MS;
       return {
         id: m.id, number: m.number, name: m.name, enabled: m.enabled, occupied: live, mine: live && m.occupied_by === me,
         games: stats.games, since_hit: st.sinceHit, big: stats.big, reg: stats.reg, at: stats.at, uat: stats.uat,
-        mode: st.mode, history: stats.history,
+        mode: st.mode, history: stats.history, model: m.model ?? 'v2', cz: stats.cz,
       };
     });
   }
@@ -156,18 +159,22 @@ export class LocalBackend implements Backend {
   admin: AdminApi = {
     machines: async () => this.db.machines.slice().sort((a, b) => a.number - b.number).map((m): AdminMachine => {
       const s = this.db.states[m.id];
-      const st = normalizeState(s?.state);
-      return { ...m, stats: normalizeStats(s?.stats), mode: st.mode, since_hit: st.sinceHit, pending: !!s?.pending };
+      const st = normalizeState(s?.state, m.model);
+      return { ...m, model: m.model ?? 'v2', stats: normalizeStats(s?.stats), mode: st.mode, since_hit: st.sinceHit, pending: !!s?.pending };
     }),
     updateMachine: async (id, patch) => {
       const m = this.db.machines.find(x => x.id === id);
-      if (m) Object.assign(m, patch);
+      if (m) {
+        // 機種変更時は台の状態を初期化（状態の形式が機種ごとに異なるため）
+        if (patch.model && patch.model !== m.model) this.db.states[id] = { state: {}, pending: null, version: (this.db.states[id]?.version ?? 0) + 1, stats: {} };
+        Object.assign(m, patch);
+      }
       this.save();
     },
-    addMachines: async (count, setting, name) => {
+    addMachines: async (count, setting, name, model = 'v2') => {
       let n = Math.max(100, ...this.db.machines.map(m => m.number));
       for (let i = 0; i < count; i++) {
-        const m: MachineRow = { id: uid(), number: ++n, name, setting, enabled: true, occupied_by: null, occupied_at: null };
+        const m: MachineRow = { id: uid(), number: ++n, name, model, setting, enabled: true, occupied_by: null, occupied_at: null };
         this.db.machines.push(m);
         this.db.states[m.id] = { state: {}, pending: null, version: 0, stats: {} };
       }

@@ -13,14 +13,18 @@ do $$ begin perform commit_game(null,null,0,null,null,null,0,null,false); raise 
 reset role;
 -- service commit
 set role service_role;
-select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',0,'{"mode":"NORMAL"}','{"x":1}','{"games":1}',-3,null,true) as coins_after_bet;
-select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',1,'{"mode":"NORMAL","games":1}',null,'{"games":1}',9,'{"game_no":1,"mode":"NORMAL","role":"BELL_1","flag":null,"bet":3,"pay":9,"stops":[1,2,3],"events":[]}',true) as coins_after_pay;
-do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',1,'{}',null,'{}',0,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'CONFLICT' then raise; end if; end $$;
-do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',2,'{}',null,'{}',-99999,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'COINS' then raise; end if; end $$;
+select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',(select version from machine_states where machine_id=(select id from machines where number=101)),'{"mode":"NORMAL"}','{"x":1}','{"games":1}',-3,null,true) as coins_after_bet;
+select commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',(select version from machine_states where machine_id=(select id from machines where number=101)),'{"mode":"NORMAL","games":1}',null,'{"games":1}',9,'{"game_no":1,"mode":"NORMAL","role":"BELL_1","flag":null,"bet":3,"pay":9,"stops":[1,2,3],"events":[]}',true) as coins_after_pay;
+do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',(select version from machine_states where machine_id=(select id from machines where number=101))-1,'{}',null,'{}',0,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'CONFLICT' then raise; end if; end $$;
+do $$ begin perform commit_game((select id from machines where number=101),'11111111-1111-1111-1111-111111111111',(select version from machine_states where machine_id=(select id from machines where number=101)),'{}',null,'{}',-99999,null,true); raise exception 'should fail'; exception when others then if sqlerrm <> 'COINS' then raise; end if; end $$;
 reset role;
 set role authenticated; select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
 select admin_grant_coins('11111111-1111-1111-1111-111111111111', 500) as granted;
 select admin_add_machines(2, 3);
+select admin_add_machines_m(1, 2, 'TEST GUN', 'gun');
+select admin_set_model((select id from machines where number=102), 'gun');
+select number, model, name, cz from get_hall() where number in (101,102,114) order by number;
+do $$ begin perform admin_set_model((select id from machines where number=103), 'bad'); raise exception 'should fail'; exception when others then if sqlerrm = 'should fail' then raise; end if; end $$;
 update machines set setting=6 where number=101;
 select count(*) admin_visible, max(number) from machines;
 select stops, pay from spins;

@@ -1,19 +1,20 @@
 // サーバー権威のゲーム処理（Edge Function とローカルデモの両方で使用）
 import {
-  initialState, lever, settle, validPresses, CHAIN_MODES,
-  type Decision, type MState, type Press, type GameEvent, type Rng, type SettleResult,
+  validPresses, getModel,
+  type AnyDecision as Decision, type AnyState as MState, type AnyEvent as GameEvent, type AnyResult as SettleResult,
+  type Press, type Rng,
 } from './core/index.ts';
 
 export const SEAT_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface MachineRow {
-  id: string; number: number; name: string; setting: number; enabled: boolean;
+  id: string; number: number; name: string; setting: number; enabled: boolean; model?: string;
   occupied_by: string | null; occupied_at: string | null;
 }
 export interface Pending { user_id: string; decision: Decision; created_at: string }
 export interface HitLog { t: string; g: number; at: string }
 export interface Stats {
-  games: number; coin_in: number; coin_out: number; big: number; reg: number; at: number; uat: number;
+  games: number; coin_in: number; coin_out: number; big: number; reg: number; at: number; uat: number; cz: number;
   max_got: number; history: HitLog[];
 }
 export interface StateRow { machine_id: string; state: MState; pending: Pending | null; version: number; stats: Stats }
@@ -41,10 +42,10 @@ export class GameError extends Error {
   constructor(public code: string, msg?: string) { super(msg ?? code); }
 }
 
-export const emptyStats = (): Stats => ({ games: 0, coin_in: 0, coin_out: 0, big: 0, reg: 0, at: 0, uat: 0, max_got: 0, history: [] });
+export const emptyStats = (): Stats => ({ games: 0, coin_in: 0, coin_out: 0, big: 0, reg: 0, at: 0, uat: 0, cz: 0, max_got: 0, history: [] });
 
-export function normalizeState(s: unknown): MState {
-  const base = initialState();
+export function normalizeState(s: unknown, model?: string): MState {
+  const base = getModel(model).initialState();
   if (!s || typeof s !== 'object') return base;
   return { ...base, ...(s as Partial<MState>) };
 }
@@ -57,10 +58,11 @@ export function updateStats(st: Stats, bet: number, r: SettleResult, gameNo: num
   n.games++; n.coin_in += bet; n.coin_out += r.pay;
   const now = new Date().toISOString();
   for (const e of r.events) {
-    if (e.t === 'BONUS_START') { e.kind === 'BIG' ? n.big++ : n.reg++; n.history.unshift({ t: e.kind, g: gameNo, at: now }); }
+    if (e.t === 'BONUS_START') { const k = e.kind as string; k === 'BIG' ? n.big++ : n.reg++; n.history.unshift({ t: k, g: gameNo, at: now }); }
+    else if (e.t === 'CZ_START') n.cz++;
     else if (e.t === 'AT_START') { n.at++; n.history.unshift({ t: 'AT', g: gameNo, at: now }); }
     else if (e.t === 'UAT_START') { n.uat++; n.history.unshift({ t: 'UAT', g: gameNo, at: now }); }
-    else if (e.t === 'AT_END') n.max_got = Math.max(n.max_got, e.got);
+    else if (e.t === 'AT_END') n.max_got = Math.max(n.max_got, e.got as number);
   }
   n.history = n.history.slice(0, 20);
   return n;
@@ -72,7 +74,7 @@ const seatValid = (m: MachineRow, userId: string) =>
 export const DEFAULT_PRESSES: Press[] = [{ reel: 0, pos: 0 }, { reel: 1, pos: 0 }, { reel: 2, pos: 0 }];
 
 export interface PublicState {
-  machine: { id: string; number: number; name: string };
+  machine: { id: string; number: number; name: string; model: string };
   state: MState; pending: Decision | null; coins: number; stats: Stats;
 }
 
@@ -87,21 +89,21 @@ export class GameServer {
     if (!m) throw new GameError('NOT_FOUND', '台が見つかりません');
     const row = await this.store.getState(machineId);
     if (!row) throw new GameError('NOT_FOUND', '台データがありません');
-    return { m, row: { ...row, state: normalizeState(row.state), stats: normalizeStats(row.stats) } };
+    return { m, row: { ...row, state: normalizeState(row.state, m.model), stats: normalizeStats(row.stats) } };
   }
 
   async state(userId: string, machineId: string): Promise<PublicState> {
     const { m, row } = await this.load(machineId);
     const coins = await this.store.getCoins(userId);
     const pending = row.pending && row.pending.user_id === userId ? row.pending.decision : null;
-    return { machine: { id: m.id, number: m.number, name: m.name }, state: row.state, pending, coins, stats: row.stats };
+    return { machine: { id: m.id, number: m.number, name: m.name, model: m.model ?? 'v2' }, state: row.state, pending, coins, stats: row.stats };
   }
 
   /** 保留中のゲームを確定する（内部用） */
   private async finish(m: MachineRow, row: StateRow, userId: string, presses: Press[], requireSeat: boolean): Promise<SettleResponse> {
     const pend = row.pending!;
     const d = pend.decision;
-    const r = settle(row.state, d, presses, this.rng);
+    const r = getModel(m.model).settle(row.state, d, presses, this.rng, m.setting);
     const stats = updateStats(row.stats, d.bet, r, r.state.games);
     const log: SpinLog = {
       machine_id: m.id, user_id: pend.user_id, game_no: r.state.games, mode: d.mode, role: d.role, flag: d.flag,
@@ -126,7 +128,7 @@ export class GameServer {
       await this.finish(m, row, row.pending.user_id, DEFAULT_PRESSES, false);
       ({ m, row } = await this.load(machineId));
     }
-    const d = lever(row.state, m.setting, this.rng);
+    const d = getModel(m.model).lever(row.state, m.setting, this.rng);
     const coins0 = await this.store.getCoins(userId);
     if (coins0 < d.bet) throw new GameError('COINS', 'メダルが足りません');
     const pending: Pending = { user_id: userId, decision: d, created_at: new Date().toISOString() };
@@ -151,4 +153,4 @@ export class GameServer {
   }
 }
 
-export const inChain = (s: MState) => CHAIN_MODES.includes(s.mode);
+export const inChain = (s: MState, model?: string) => getModel(model).chainModes.includes(s.mode);

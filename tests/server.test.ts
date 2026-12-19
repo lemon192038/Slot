@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GameServer, GameError, emptyStats, type Store, type StateRow, type MachineRow, type CommitArgs } from '../supabase/functions/_shared/server.ts';
-import { initialState, CHAIN_MODES, type MState } from '../supabase/functions/_shared/core/index.ts';
+import { initialState, CHAIN_MODES, getModel, type MState } from '../supabase/functions/_shared/core/index.ts';
 
 function memStore(coins = 100) {
   const m: MachineRow = { id: 'm1', number: 101, name: 'T', setting: 6, enabled: true, occupied_by: 'u1', occupied_at: new Date().toISOString() };
@@ -60,7 +60,7 @@ describe('GameServer', () => {
       const first = lv.decision.navi ?? Math.floor(Math.random() * 3);
       const order = [first, ...[0, 1, 2].filter(x => x !== first)];
       await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 21) })));
-      const s: MState = t.s.state;
+      const s = t.s.state as unknown as MState;
       seen.add(s.mode);
       if (s.mode === 'AT' || s.mode === 'UAT') expect(s.remain).toBeGreaterThan(0);
       if (s.mode === 'NORMAL' || s.mode === 'CHG' || s.mode === 'CZ' || s.mode === 'EP') expect(s.remain).toBe(0);
@@ -76,4 +76,26 @@ describe('GameServer', () => {
     expect(seen.has('CHG')).toBe(true);
     expect(t.s.stats.games).toBe(100_000);
   }, 300_000);
+});
+
+describe('機種ごとのサーバー処理', () => {
+  for (const model of ['v1', 'v2', 'gun']) {
+    it(`${model}: 2万ゲームで状態・コインが破綻しない`, async () => {
+      const t = memStore(10_000_000);
+      t.m.model = model;
+      t.s.state = getModel(model).initialState() as never;
+      const g = new GameServer(t.store, Math.random);
+      let coins = 10_000_000;
+      for (let i = 0; i < 20_000; i++) {
+        const lv = await g.lever('u1', 'm1');
+        coins -= lv.decision.bet;
+        const first = lv.decision.navi ?? Math.floor(Math.random() * 3);
+        const order = [first, ...[0, 1, 2].filter(x => x !== first)];
+        const r = await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 21) })));
+        coins += r.result.pay;
+        expect(r.coins).toBe(coins);
+        expect(getModel(model).modeNames[t.s.state.mode]).toBeTruthy();
+      }
+    }, 60_000);
+  }
 });

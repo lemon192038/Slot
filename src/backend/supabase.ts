@@ -66,18 +66,21 @@ export class SupabaseBackend implements Backend {
 
   admin: AdminApi = {
     machines: async () => {
-      const ms = this.check(await this.sb.from('machines').select('id, number, name, setting, enabled, occupied_by, occupied_at').order('number'));
+      const ms = this.check(await this.sb.from('machines').select('id, number, name, setting, enabled, occupied_by, occupied_at, model').order('number'));
       const ss = this.check(await this.sb.from('machine_states').select('machine_id, state, stats, pending'));
       const by = new Map((ss ?? []).map(s => [s.machine_id, s]));
       return (ms ?? []).map((m): AdminMachine => {
         const s = by.get(m.id);
-        const st = normalizeState(s?.state);
+        const st = normalizeState(s?.state, m.model);
         return { ...m, stats: normalizeStats(s?.stats), mode: st.mode, since_hit: st.sinceHit, pending: !!s?.pending };
       });
     },
-    updateMachine: async (id, patch) => { this.check(await this.sb.from('machines').update(patch).eq('id', id)); },
-    addMachines: async (count, setting, name) => {
-      this.check(await this.sb.rpc('admin_add_machines', { p_count: count, p_setting: setting, p_name: name }));
+    updateMachine: async (id, patch) => {
+      if (patch.model) { this.check(await this.sb.rpc('admin_set_model', { p_machine: id, p_model: patch.model })); const { model: _m, ...rest } = patch; patch = rest; void _m; }
+      if (Object.keys(patch).length) this.check(await this.sb.from('machines').update(patch).eq('id', id));
+    },
+    addMachines: async (count, setting, name, model = 'v2') => {
+      this.check(await this.sb.rpc('admin_add_machines_m', { p_count: count, p_setting: setting, p_name: name, p_model: model }));
     },
     deleteMachine: async id => { this.check(await this.sb.from('machines').delete().eq('id', id)); },
     resetMachine: async (id, keep) => { this.check(await this.sb.rpc('admin_reset_machine', { p_machine: id, p_keep_state: keep })); },

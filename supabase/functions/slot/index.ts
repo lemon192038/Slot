@@ -28,7 +28,7 @@ const rng = () => {
 const store: Store = {
   async getMachine(id) {
     const { data, error } = await admin.from('machines')
-      .select('id, number, name, setting, enabled, occupied_by, occupied_at').eq('id', id).maybeSingle();
+      .select('id, number, name, setting, enabled, occupied_by, occupied_at, model').eq('id', id).maybeSingle();
     if (error) throw error;
     return data as MachineRow | null;
   },

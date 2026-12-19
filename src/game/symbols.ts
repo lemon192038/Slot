@@ -142,21 +142,93 @@ export function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, 
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
+
+// ---- IRON SIGHT 用図柄（オリジナル）----
+function ironSeven(ctx: Ctx, w: number, h: number) {
+  ctx.save(); ctx.translate(w / 2, h / 2);
+  // 照準リング
+  ctx.strokeStyle = 'rgba(40,30,10,0.5)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 50, 0, Math.PI * 2); ctx.stroke();
+  for (const a of [0, 1, 2, 3]) { ctx.save(); ctx.rotate(a * Math.PI / 2); ctx.fillStyle = 'rgba(40,30,10,0.6)'; ctx.fillRect(-2, -58, 4, 16); ctx.restore(); }
+  ctx.transform(1, 0, -0.15, 1, 0, 0);
+  const path = new Path2D('M-30,-40 L34,-40 L34,-28 L4,42 L-18,42 L10,-22 L-30,-22 Z');
+  ctx.lineJoin = 'round'; ctx.lineWidth = 11; ctx.strokeStyle = '#2a1500'; ctx.stroke(path);
+  ctx.fillStyle = lin(ctx, -40, 42, [[0, '#ffe2a6'], [0.3, '#ff9a1f'], [0.7, '#d0560a'], [1, '#5a2000']]);
+  ctx.fill(path);
+  ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fill(new Path2D('M-27,-37 L31,-37 L30,-31 L-27,-27 Z'));
+  ctx.restore();
+}
+function ironBar(ctx: Ctx, w: number, h: number) {
+  const x = w / 2 - 64, y = h / 2 - 24, bw = 128, bh = 48;
+  ctx.save();
+  roundRect(ctx, x, y, bw, bh, 6); ctx.fillStyle = '#121212'; ctx.fill();
+  ctx.save(); roundRect(ctx, x, y, bw, bh, 6); ctx.clip();
+  ctx.fillStyle = '#e8b11c';
+  for (let i = -4; i < 14; i++) { ctx.beginPath(); ctx.moveTo(x + i * 14, y); ctx.lineTo(x + i * 14 + 7, y); ctx.lineTo(x + i * 14 - 5, y + 8); ctx.lineTo(x + i * 14 - 12, y + 8); ctx.fill(); ctx.beginPath(); ctx.moveTo(x + i * 14, y + bh - 8); ctx.lineTo(x + i * 14 + 7, y + bh - 8); ctx.lineTo(x + i * 14 - 5, y + bh); ctx.lineTo(x + i * 14 - 12, y + bh); ctx.fill(); }
+  ctx.restore();
+  ctx.strokeStyle = '#8a8a8a'; ctx.lineWidth = 2; roundRect(ctx, x, y, bw, bh, 6); ctx.stroke();
+  ctx.fillStyle = '#f2f2f2'; ctx.font = '900 26px "Arial Black", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('BAR', w / 2, h / 2 + 1);
+  ctx.restore();
+}
+function bullet(ctx: Ctx, w: number, h: number) {
+  ctx.save(); ctx.translate(w / 2, h / 2); ctx.rotate(-Math.PI / 4);
+  // 薬莢
+  ctx.fillStyle = lin(ctx, -14, 14, [[0, '#7a5a12'], [0.35, '#ffe08a'], [0.6, '#d9a52e'], [1, '#6a4a0a']]);
+  roundRect(ctx, -10, -14, 50, 28, 3); ctx.fill();
+  ctx.fillStyle = '#6a4a0a'; ctx.fillRect(36, -15, 6, 30);
+  // 弾頭
+  ctx.fillStyle = lin(ctx, -12, 12, [[0, '#6a2a10'], [0.4, '#f0a070'], [1, '#5a200a']]);
+  ctx.beginPath(); ctx.moveTo(-10, -12); ctx.quadraticCurveTo(-50, -10, -54, 0); ctx.quadraticCurveTo(-50, 10, -10, 12); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+function melon(ctx: Ctx, w: number, h: number) {
+  ctx.save(); ctx.translate(w / 2, h / 2 + 10);
+  ctx.beginPath(); ctx.arc(0, -6, 46, 0, Math.PI); ctx.closePath();
+  ctx.fillStyle = '#1f7a2a'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -6, 40, 0, Math.PI); ctx.closePath(); ctx.fillStyle = '#f4f7d6'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -6, 35, 0, Math.PI); ctx.closePath(); ctx.fillStyle = lin(ctx, -6, 30, [[0, '#ff5a5a'], [1, '#d21a2a']]); ctx.fill();
+  ctx.fillStyle = '#1a1a1a';
+  for (const [sx, sy] of [[-18, 4], [-4, 12], [12, 6], [22, 0], [-26, -2], [2, 0]]) { ctx.beginPath(); ctx.ellipse(sx, sy, 2.5, 4, 0.3, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+function ironReplay(ctx: Ctx, w: number, h: number) {
+  ctx.save(); ctx.translate(w / 2, h / 2);
+  // ドッグタグ風
+  roundRect(ctx, -58, -26, 116, 52, 22);
+  ctx.fillStyle = lin(ctx, -26, 26, [[0, '#cfe6f2'], [0.5, '#5aa6cf'], [1, '#1d5a80']]); ctx.fill();
+  ctx.strokeStyle = '#0d2f45'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#0d2f45'; ctx.beginPath(); ctx.arc(-44, 0, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'italic 900 22px "Arial Black", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('REPLAY', 6, 1);
+  ctx.restore();
+}
+
+export type Skin = 'astral' | 'iron';
 const DRAW: Record<Sym, (c: Ctx, w: number, h: number) => void> = {
   R7: seven, BA: bar, BL: bell, RP: replay, CH: cherry, CR: crystal, BK: emblem,
+};
+const DRAW_IRON: Record<Sym, (c: Ctx, w: number, h: number) => void> = {
+  R7: ironSeven, BA: ironBar, BL: bell, RP: ironReplay, CH: cherry, CR: melon, BK: bullet,
+};
+export const SKIN_NAMES: Record<Skin, Record<Sym, string>> = {
+  astral: { R7: '赤7', BA: 'BAR', BL: 'ベル', RP: 'リプレイ', CH: 'チェリー', CR: 'クリスタル', BK: 'エンブレム' },
+  iron: { R7: '7', BA: '黒BAR', BL: 'ベル', RP: 'リプレイ', CH: 'チェリー', CR: 'スイカ', BK: 'バレット' },
 };
 
 export interface Sprite { sharp: HTMLCanvasElement; blur: HTMLCanvasElement }
 
 /** scale: 実ピクセル倍率 */
-export function buildSprites(scale: number): Record<Sym, Sprite> {
+export function buildSprites(scale: number, skin: Skin = 'astral'): Record<Sym, Sprite> {
   const out = {} as Record<Sym, Sprite>;
-  for (const k of Object.keys(DRAW) as Sym[]) {
+  const D = skin === 'iron' ? DRAW_IRON : DRAW;
+  for (const k of Object.keys(D) as Sym[]) {
     const c = document.createElement('canvas');
     c.width = Math.ceil(CELL_W * scale); c.height = Math.ceil(CELL_H * scale);
     const ctx = c.getContext('2d')!;
     ctx.scale(scale, scale);
-    DRAW[k](ctx, CELL_W, CELL_H);
+    D[k](ctx, CELL_W, CELL_H);
     // 縦方向モーションブラー版（ずらし合成）
     const b = document.createElement('canvas');
     b.width = c.width; b.height = c.height;

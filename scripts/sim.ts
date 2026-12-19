@@ -1,6 +1,9 @@
-// 機械割シミュレータ: node --experimental-strip-types scripts/sim.ts [games] [setting]
+// 機械割シミュレータ: node --experimental-strip-types scripts/sim.ts [games] [setting] [model=v2|v1|gun]
 // 理想的なプレイヤー（AT中はナビ通り、通常時の押し順はランダム、レア役・7は完全目押し）を想定。
-import { initialState, lever, applyStops, BET, targetsFor, evaluate, REEL_LEN, type MState } from '../supabase/functions/_shared/core/index.ts';
+import { getModel, targetsFor, evaluate, REEL_LEN } from '../supabase/functions/_shared/core/index.ts';
+import { applyStops as v2Apply } from '../supabase/functions/_shared/core/machine.ts';
+import { applyStops as v1Apply } from '../supabase/functions/_shared/core/v1.ts';
+import { applyStops as gunApply } from '../supabase/functions/_shared/core/gun.ts';
 
 const byKey = new Map<string, number[]>();
 for (let a = 0; a < REEL_LEN; a++) for (let b = 0; b < REEL_LEN; b++) for (let c = 0; c < REEL_LEN; c++) {
@@ -8,32 +11,40 @@ for (let a = 0; a < REEL_LEN; a++) for (let b = 0; b < REEL_LEN; b++) for (let c
   if (!byKey.has(k)) byKey.set(k, [a, b, c]);
 }
 const games = Number(process.argv[2] ?? 2_000_000);
-const only = process.argv[3] ? [Number(process.argv[3])] : [1, 2, 3, 4, 5, 6];
+const only = process.argv[3] && process.argv[3] !== 'all' ? [Number(process.argv[3])] : [1, 2, 3, 4, 5, 6];
+const modelId = process.argv[4] ?? 'v2';
+const model = getModel(modelId);
+// deno-lint-ignore no-explicit-any
+const apply: any = modelId === 'gun' ? gunApply : modelId === 'v1' ? v1Apply : v2Apply;
 for (const setting of only) {
-  let st: MState = initialState();
-  let inC = 0, out = 0, at = 0, big = 0, reg = 0, uat = 0, cz = 0, atGot = 0, limit = 0, czWin = 0, btl = 0, btlWin = 0, lj = 0, ljWin = 0, ep = 0, atNet = 0, atG = 0, uatNet = 0, uatG = 0;
+  // deno-lint-ignore no-explicit-any
+  let st: any = model.initialState();
+  let inC = 0, out = 0;
+  const cnt = new Map<string, number>();
+  const inc = (k: string, n = 1) => cnt.set(k, (cnt.get(k) ?? 0) + n);
+  let atNet = 0, atG = 0, uatNet = 0, uatG = 0, got = 0, max = 0;
   for (let g = 0; g < games; g++) {
-    const d = lever(st, setting, Math.random);
+    // deno-lint-ignore no-explicit-any
+    const d: any = model.lever(st, setting, Math.random);
     inC += d.bet;
     const first = d.navi ?? Math.floor(Math.random() * 3);
     const t = targetsFor(d.role, d.flag, first)[0];
     const stops = byKey.get(t ?? '') ?? byKey.get('')!;
-    const r = applyStops(st, d, stops, Math.random);
+    const r = apply(st, d, stops, Math.random, setting);
     out += r.pay;
-    if (d.mode === 'AT' || d.mode === 'BTL') { atNet += r.pay - d.bet; atG++; }
+    if (d.mode === 'AT') { atNet += r.pay - d.bet; atG++; }
     if (d.mode === 'UAT') { uatNet += r.pay - d.bet; uatG++; }
     for (const e of r.events) {
-      if (e.t === 'AT_START') at++; else if (e.t === 'BONUS_START') e.kind === 'BIG' ? big++ : reg++;
-      else if (e.t === 'UAT_START') uat++; else if (e.t === 'CZ_START') cz++; else if (e.t === 'AT_END') atGot += e.got;
-      else if (e.t === 'LIMIT') limit++;
-      else if (e.t === 'CZ_END' && e.win) czWin++; else if (e.t === 'BTL_START') btl++; else if (e.t === 'BTL_END' && e.win) btlWin++;
-      else if (e.t === 'LJ_START') lj++; else if (e.t === 'LJ_END' && e.win) ljWin++; else if (e.t === 'EP_START') ep++;
+      inc(e.t);
+      if ((e.t === 'CZ_END' || e.t === 'BTL_END' || e.t === 'SC_END' || e.t === 'PB_END' || e.t === 'LJ_END') && e.win) inc(e.t + '_WIN');
+      if (e.t === 'AT_END') { got += e.got; max = Math.max(max, e.got); if (e.got >= 7000) inc('OVER7000'); }
+      if (e.t === 'BONUS_START') inc(e.kind);
     }
     st = r.state;
   }
-  const f = (n: number) => n ? `1/${(games / n).toFixed(0)}` : '-';
-  console.log(`設定${setting}: 機械割 ${(out / inC * 100).toFixed(2)}%  AT ${f(at)} CZ ${f(cz)} BIG ${f(big)} REG ${f(reg)} 上位AT ${f(uat)} 完走 ${limit}  平均AT獲得 ${(atGot / Math.max(1, at)).toFixed(0)}枚`);
-  const pc = (a: number, b: number) => `${(a / Math.max(1, b) * 100).toFixed(0)}%`;
-  console.log(`   CZ成功 ${pc(czWin, cz)} EP ${ep} バトル勝率 ${pc(btlWin, btl)} ジャッジ ${lj}回 勝率 ${pc(ljWin, lj)} 純増 AT ${(atNet / Math.max(1, atG)).toFixed(2)} 上位 ${(uatNet / Math.max(1, uatG)).toFixed(2)}`);
+  const f = (k: string) => { const n = cnt.get(k) ?? 0; return n ? `1/${(games / n).toFixed(1)}` : '-'; };
+  const pc = (a: string, b: string) => `${((cnt.get(a) ?? 0) / Math.max(1, cnt.get(b) ?? 0) * 100).toFixed(1)}%`;
+  const ends = cnt.get('AT_END') ?? 0;
+  console.log(`[${modelId}] 設定${setting}: 機械割 ${(out / inC * 100).toFixed(2)}%  AT初当たり ${f(modelId === 'gun' ? 'AT_END' : 'AT_START')} CZ ${f('CZ_START')} 上位AT ${f('UAT_START')} BIG ${f('BIG')} REG ${f('REG')}`);
+  console.log(`   CZ成功 ${pc('CZ_END_WIN', 'CZ_END')} SC ${pc('SC_END_WIN', 'SC_END')} 上位CZ ${pc('PB_END_WIN', 'PB_END')} バトル ${pc('BTL_END_WIN', 'BTL_END')} 純増 AT ${(atNet / Math.max(1, atG)).toFixed(2)} 上位 ${(uatNet / Math.max(1, uatG)).toFixed(2)}  平均獲得 ${(got / Math.max(1, ends)).toFixed(0)}枚 最大 ${max} 7000枚突破 ${pc('OVER7000', 'AT_END')} EP ${cnt.get('EP_START') ?? 0}`);
 }
-void BET;

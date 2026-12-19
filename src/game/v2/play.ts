@@ -1,10 +1,11 @@
 // 台（遊技画面）のコントローラ: レバー→サーバー抽選→目押し停止→サーバー確定→演出
 import { targetsFor, decideStop, ROLE_NAMES, MODE_NAMES, BONUS_CAP, type Decision, type MState, type Press, type GameEvent, type WinId } from '@core/index.ts';
-import { ApiError, type Backend, type Stats } from '../backend/index.ts';
-import { ReelView } from './reels.ts';
+import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
+import { ReelView } from '../reels.ts';
 import { Lcd } from './lcd.ts';
 import { SubLcd } from './sublcd.ts';
-import { sound } from './audio.ts';
+import { sound } from '../audio.ts';
+import '../styles/v2.css';
 
 const WAIT_MS = 4100; // 1ゲームの最短時間（ウェイト）
 export const CAB_W = 860, CAB_H = 1360;
@@ -38,7 +39,7 @@ export class MachineScreen {
 
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, private label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
-    this.el.className = 'machine-screen';
+    this.el.className = 'machine-screen m-v2';
     this.el.innerHTML = TEMPLATE(label);
     root.appendChild(this.el);
     this.fit();
@@ -100,12 +101,12 @@ export class MachineScreen {
     this.hb = window.setInterval(() => void this.backend.heartbeat(this.machineId).catch(() => {}), 60_000);
     try {
       const ps = await this.backend.state(this.machineId);
-      this.st = ps.state; this.stats = ps.stats; this.coins = ps.coins;
+      this.st = ps.state as unknown as MState; this.stats = ps.stats; this.coins = ps.coins;
       this.refresh();
       sound.bgm(this.bgmName());
       if (ps.pending) {
         this.toast('前回のゲームを再開します');
-        this.startGame(ps.pending, true);
+        this.startGame(ps.pending as unknown as Decision, true);
       } else {
         this.phase = 'idle';
         this.lcd.message(this.st.replay ? 'REPLAY' : 'レバーオンで遊技開始', '#ff5fa2', 2500);
@@ -179,10 +180,10 @@ export class MachineScreen {
     try {
       const r = await this.backend.lever(this.machineId);
       this.coins = r.coins;
-      this.st = r.state;
+      this.st = r.state as unknown as MState;
       this.lastPay = 0;
       this.refresh();
-      this.startGame(r.decision, r.resumed);
+      this.startGame(r.decision as unknown as Decision, r.resumed);
     } catch (e) {
       this.phase = 'idle';
       this.handleError(e);
@@ -298,7 +299,7 @@ export class MachineScreen {
     this.coins = res.coins;
     this.lastPay = r.pay;
     const prev = this.st.mode;
-    this.st = r.state;
+    this.st = r.state as unknown as MState;
     this.stats = { ...this.stats, games: this.stats.games + 1 };
     for (const e of r.events) {
       if (e.t === 'BONUS_START') e.kind === 'BIG' ? this.stats.big++ : this.stats.reg++;
@@ -319,7 +320,7 @@ export class MachineScreen {
     }
     this.phase = 'fx';
     this.refresh();
-    await this.playEvents(r.events, d);
+    await this.playEvents(r.events as unknown as GameEvent[], d);
     if (this.st.flag) this.lcd.aimText = '赤7を狙え!';
     sound.bgm(this.bgmName());
     this.refresh();

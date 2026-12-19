@@ -1,7 +1,7 @@
 // 管理コンソール: 台設定(1〜6)・稼働停止・台追加/削除・データリセット・ユーザーのメダル付与・遊技ログ・初期設定
 import '../styles.css';
 import { getBackend, type AdminMachine, type AdminUser, type SpinRow } from '../backend/index.ts';
-import { MODE_NAMES, ROLE_NAMES, type Mode, type Role } from '@core/index.ts';
+import { ROLE_NAMES, getModel, MODEL_IDS, MODEL_NAMES, type Role } from '@core/index.ts';
 
 const backend = getBackend();
 const root = document.getElementById('admin')!;
@@ -95,16 +95,16 @@ async function machines(main: HTMLElement) {
     const live = m.occupied_by && m.occupied_at && Date.now() - Date.parse(m.occupied_at) < 300000;
     return `<tr data-id="${m.id}">
       <td class="l"><b>${m.number}</b></td>
-      <td class="l"><input class="nm" value="${esc(m.name)}" size="12"></td>
+      <td class="l"><input class="nm" value="${esc(m.name)}" size="12"><br><select class="mdl">${MODEL_IDS.map(k => `<option value="${k}" ${k === m.model ? 'selected' : ''}>${MODEL_NAMES[k]}</option>`).join('')}</select></td>
       <td><select class="set">${[1, 2, 3, 4, 5, 6].map(s => `<option ${s === m.setting ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
       <td><label><input type="checkbox" class="en" ${m.enabled ? 'checked' : ''}> 稼働</label></td>
       <td class="l">${live ? '遊技中' : '空き'}${m.pending ? ' (保留)' : ''}</td>
-      <td class="l">${MODE_NAMES[m.mode as Mode] ?? m.mode}</td>
+      <td class="l">${getModel(m.model).modeNames[m.mode] ?? m.mode}</td>
       <td>${num(m.stats.games)}</td><td>${m.since_hit}</td>
       <td>${num(m.stats.coin_in)}</td><td>${num(m.stats.coin_out)}</td>
       <td class="${m.stats.coin_out - m.stats.coin_in > 0 ? 'neg' : 'pos'}">${num(m.stats.coin_out - m.stats.coin_in)}</td>
       <td>${rate(m.stats.coin_out, m.stats.coin_in)}</td>
-      <td>${m.stats.big}/${m.stats.reg}/${m.stats.at}/${m.stats.uat}</td>
+      <td>${m.model === 'gun' ? `CZ${m.stats.cz ?? 0}` : `${m.stats.big}/${m.stats.reg}`}/${m.stats.at}/${m.stats.uat}</td>
       <td class="l"><button class="save">保存</button> <button class="rs">データ消去</button> <button class="rsa">台リセット</button> <button class="danger del">削除</button></td>
     </tr>`;
   };
@@ -112,7 +112,8 @@ async function machines(main: HTMLElement) {
     <div class="adm-card"><h2>台の追加</h2>
       <form class="adm-form add"><input name="count" type="number" min="1" max="100" value="5"> 台を
       設定 <select name="setting">${[1, 2, 3, 4, 5, 6].map(s => `<option>${s}</option>`).join('')}</select>
-      機種名 <input name="name" value="ASTRAL LINK"> <button>追加</button></form>
+      機種 <select name="model">${MODEL_IDS.map(k => `<option value="${k}">${MODEL_NAMES[k]}</option>`).join('')}</select>
+      表示名 <input name="name" placeholder="未入力なら機種名"> <button>追加</button></form>
       <p class="note">一括設定変更: <button class="bulk" data-s="1">全台1</button> <button class="bulk" data-s="r">ランダム(1〜6)</button> <button class="bulk" data-s="6">全台6</button></p>
     </div>
     <div class="adm-card"><h2>台一覧（${ms.length}台）</h2>
@@ -122,7 +123,8 @@ async function machines(main: HTMLElement) {
   main.querySelector<HTMLFormElement>('.add')!.addEventListener('submit', async e => {
     e.preventDefault();
     const fd = new FormData(e.target as HTMLFormElement);
-    await backend.admin.addMachines(Number(fd.get('count')), Number(fd.get('setting')), String(fd.get('name')));
+    const model = String(fd.get('model')) as keyof typeof MODEL_NAMES;
+    await backend.admin.addMachines(Number(fd.get('count')), Number(fd.get('setting')), String(fd.get('name') || MODEL_NAMES[model]), model);
     await render();
   });
   main.querySelectorAll<HTMLButtonElement>('.bulk').forEach(b => b.addEventListener('click', async () => {
@@ -133,10 +135,14 @@ async function machines(main: HTMLElement) {
   main.querySelectorAll<HTMLTableRowElement>('tr[data-id]').forEach(tr => {
     const id = tr.dataset.id!;
     tr.querySelector('.save')!.addEventListener('click', async () => {
+      const mdl = tr.querySelector<HTMLSelectElement>('.mdl')!.value;
+      const cur = ms.find(x => x.id === id)!;
+      if (mdl !== cur.model && !confirm('機種を変更すると台の内部状態と統計が初期化されます。よろしいですか？')) return;
       await backend.admin.updateMachine(id, {
+        ...(mdl !== cur.model ? { model: mdl } : {}),
         setting: Number(tr.querySelector<HTMLSelectElement>('.set')!.value),
         enabled: tr.querySelector<HTMLInputElement>('.en')!.checked,
-        name: tr.querySelector<HTMLInputElement>('.nm')!.value.slice(0, 40),
+        name: (() => { const v = tr.querySelector<HTMLInputElement>('.nm')!.value.slice(0, 40); return mdl !== cur.model && v === MODEL_NAMES[cur.model as keyof typeof MODEL_NAMES] ? MODEL_NAMES[mdl as keyof typeof MODEL_NAMES] : v; })(),
       });
       await render();
     });
@@ -175,7 +181,7 @@ async function logs(main: HTMLElement) {
   const [rows, ms] = await Promise.all([backend.admin.spins(300), backend.admin.machines()]);
   const num2 = new Map(ms.map(m => [m.id, m.number]));
   const row = (s: SpinRow) => `<tr><td>${s.id}</td><td class="l">${new Date(s.created_at).toLocaleTimeString()}</td><td>${num2.get(s.machine_id) ?? '-'}</td>
-    <td>${s.game_no}</td><td class="l">${MODE_NAMES[s.mode as Mode] ?? s.mode}</td><td class="l">${ROLE_NAMES[s.role as Role] ?? s.role}${s.flag ? ` <b style="color:#f66">+${s.flag}</b>` : ''}</td>
+    <td>${s.game_no}</td><td class="l">${s.mode}</td><td class="l">${ROLE_NAMES[s.role as Role] ?? s.role}${s.flag ? ` <b style="color:#f66">+${s.flag}</b>` : ''}</td>
     <td>${s.bet}</td><td>${s.pay}</td><td class="l">${s.stops.join('-')}</td><td class="l">${s.events.map(e => e.t).join(', ')}</td></tr>`;
   main.innerHTML = `<div class="adm-card"><h2>遊技ログ（直近300件・サーバー抽選結果）</h2>
     <table class="adm"><tr><th>#</th><th class="l">時刻</th><th>台</th><th>G</th><th class="l">モード</th><th class="l">成立役</th><th>BET</th><th>払出</th><th class="l">停止位置</th><th class="l">イベント</th></tr>${rows.map(row).join('')}</table></div>`;
