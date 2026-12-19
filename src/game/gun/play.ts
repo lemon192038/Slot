@@ -24,6 +24,25 @@ const END_SCREEN_TEXT: Record<string, string> = {
 };
 const TROPHY_TEXT = { bronze: '銅トロフィー', silver: '銀トロフィー', gold: '金トロフィー', bolt: '稲妻トロフィー', rainbow: '虹トロフィー' };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** 筐体ランプの基本色（状態ごと） */
+const LAMP: Record<string, string> = { NORMAL: 'red', CHG: 'green', EP: 'purple', CZ: 'cyan', AT: 'orange', SC: 'green', LAC: 'gold', SP: 'purple', PB: 'purple', UAT: 'rainbow' };
+/** オリジナルキャラクター「レイ」のセリフ */
+const RAY = 'レイ';
+const LINES: Record<string, string[]> = {
+  CZ: ['みんな、行くよ。一発も無駄にしないで', '配置について。合図で一斉射撃'],
+  SC: ['……見えた。ここから狙う', '風、止まった。今なら当てられる'],
+  SC_WIN: ['命中。次', 'ターゲット沈黙。いい感じ'],
+  SC_LOSE: ['外した…次は外さない', '…逃げられた'],
+  AT: ['ここからが本番。ついてきて', 'ラッシュ開始。弾は十分ある'],
+  PB: ['あの仮面…今度こそ終わらせる'],
+  PB_WIN: ['終わりだよ、ファントム'],
+  UAT: ['限界まで、撃ち抜く！'],
+  CHG: ['弾、補充しておくね'],
+  FREEZE: ['……時間が、止まった？'],
+  END: ['お疲れさま。いい狙いだった', 'また一緒に行こう'],
+  CZ_LOSE: ['撤退…でも、まだ終わりじゃない'],
+};
+const line = (k: string) => { const a = LINES[k]; return a[Math.floor(Math.random() * a.length)]; };
 type Phase = 'init' | 'idle' | 'lever' | 'spin' | 'settle' | 'fx' | 'error';
 
 export class MachineScreen {
@@ -47,6 +66,18 @@ export class MachineScreen {
   private alive = true;
   private queuedLever = false;
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
+  private lampHold = false;
+
+  /** 筐体ランプを一時的に別色にする（off=消灯） */
+  private lamp(color: string, ms: number) {
+    const cab = this.$('.cabinet');
+    this.lampHold = true; cab.dataset.lamp = color;
+    clearTimeout(this.lampT);
+    this.lampT = window.setTimeout(() => { this.lampHold = false; if (this.st) this.refresh(); }, ms);
+  }
+  private lampT = 0;
+  /** 筐体全体を一瞬光らせる */
+  private blinkCab(ms = 600) { const cab = this.$('.cabinet'); cab.classList.remove('blink'); void cab.offsetWidth; cab.classList.add('blink'); setTimeout(() => cab.classList.remove('blink'), ms); }
 
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
@@ -152,6 +183,10 @@ export class MachineScreen {
     this.$('.seg-pay').textContent = String(this.lastPay);
     this.$('.seg-game').textContent = String(s.sinceHit);
     this.$('.cabinet').dataset.mode = s.mode;
+    const chain = CHAIN.includes(s.mode);
+    this.$('.ib-l').textContent = chain ? `LAST ${Math.max(0, s.remain)}枚` : `GAME ${s.lcdG}G`;
+    this.$('.ib-r').textContent = chain ? `TOTAL ${s.chainGot}枚` : `Result ${s.sinceHit}G`;
+    if (!this.lampHold) this.$('.cabinet').dataset.lamp = s.mode === 'NORMAL' && s.high > 0 ? 'pink' : LAMP[s.mode] ?? 'red';
     this.$('.cabinet').classList.toggle('pullback', s.mode === 'NORMAL' && s.pullback > 0);
     const st = this.stats;
     this.$('.data').innerHTML = `
@@ -194,6 +229,7 @@ export class MachineScreen {
       b.classList.toggle('lit', active);
       const n = this.lcd.naviOrder ? this.lcd.naviOrder.indexOf(i) + 1 : 0;
       b.querySelector('i')!.textContent = n && active ? String(n) : '';
+      b.classList.toggle('navi', active && n === 1 + this.presses.length);
     });
     this.$('.btn-lever').classList.toggle('lit', this.phase === 'idle');
   }
@@ -236,12 +272,16 @@ export class MachineScreen {
     if (d.freeze && !resumed) {
       this.phase = 'fx';
       sound.bgm('NONE'); sound.premium();
-      this.reels.setFlash('dark', 5200);
+      // 暗転（筐体ランプ消灯）→ノイズ→リール逆回転→緑の閃光→爆発
+      this.lamp('off', 5200);
+      this.reels.setFlash('dark', 3000);
       this.lcd.freezeFx(5200);
       setTimeout(() => this.reels.reverse(), 1400);
+      setTimeout(() => { this.reels.setFlash('green', 2200); this.lcd.say(RAY, line('FREEZE'), 2200); }, 3000);
       setTimeout(() => {
         this.reels.reels.forEach(r => { r.state = 'stop'; });
         const inChain = CHAIN.includes(d.mode);
+        this.lcd.burst('#ffd23f', 1000); this.lcd.shake(14, 500); this.blinkCab(900); this.lamp('rainbow', 4000);
         this.lcd.title(inChain ? 'SNIPER ATTACK' : 'PREMIUM CHERRY', inChain ? '上乗せ特化確定!!' : 'IRON RUSH + SNIPER ATTACK確定!!', 'rainbow', 3500);
         sound.fanfare('uat'); this.reels.setFlash('rainbow', 2500);
         setTimeout(begin, 900);
@@ -259,22 +299,24 @@ export class MachineScreen {
     const r = Math.random();
     if (['NORMAL', 'CHG', 'CZ', 'EP'].includes(d.mode)) {
       if (strong) {
-        if (r < 0.45) { this.lcd.stepup(3 + Math.floor(Math.random() * 3)); for (let i = 0; i < 5; i++) setTimeout(() => sound.stepup(i), i * 380); }
-        else if (r < 0.85) { this.lcd.cutin('TARGET LOCK!!', '#ff3b1f'); sound.cutin(); }
-        else { this.reels.setFlash('flow', 900); sound.stopSpecial(); }
+        if (r < 0.35) { this.lcd.stepup(3 + Math.floor(Math.random() * 3)); for (let i = 0; i < 5; i++) setTimeout(() => sound.stepup(i), i * 380); }
+        else if (r < 0.6) { this.lcd.neon('LOCK ON', '#3ad8ff', 1500); this.lamp('cyan', 1500); sound.cutin(); }
+        else if (r < 0.85) { this.lcd.cutin('TARGET LOCK!!', '#ff3b1f'); this.reels.setFlash('strobe', 600); this.lamp('red', 900); sound.cutin(); }
+        else { this.reels.setFlash('sweep', 1000); this.lamp('rainbow', 1000); sound.stopSpecial(); }
       } else if (mid) {
         if (r < 0.35) { const n = 2 + Math.floor(Math.random() * 2); this.lcd.stepup(n); for (let i = 0; i < n; i++) setTimeout(() => sound.stepup(i), i * 380); }
         else if (r < 0.6) { this.lcd.scope(1000); sound.cutin(); }
+        else if (r < 0.75) { this.lcd.neon('CHANCE', '#3ad8ff', 1300); this.lamp('cyan', 1200); sound.stepup(1); }
       } else if (r < 0.05) { this.lcd.stepup(1 + Math.floor(Math.random() * 2)); sound.stepup(0); }
     } else if (CHAIN.includes(d.mode)) {
       // AT中の予告音: レア役期待度50%以上
       if ((d.role === 'CH_W' || d.role === 'CR' || d.role === 'CHANCE' || d.role === 'CH_S') ? r < 0.7 : r < 0.04) sound.stopSpecial();
-      if (acts.includes('SC') && r < 0.7) { this.lcd.cutin('ENEMY SIGHTED', '#ff3b1f', 'ターゲットチャンスの予感…'); sound.cutin(); }
+      if (acts.includes('SC') && r < 0.7) { this.lcd.neon('CHANCE', '#3aff9a', 1500, 'ターゲットチャンスの予感…'); this.lamp('green', 1500); sound.cutin(); }
       const add = d.acts.find(a => a.t === 'ADD') as { n: number; kind?: string } | undefined;
       if (add?.kind === 'BREAK') { this.lcd.cutin('BULLET BREAK', '#ffb020', '200枚以上の上乗せ!!'); sound.cutin(); }
       const res = d.acts.find(a => a.t === 'SC_RESULT' || a.t === 'PB_RESULT') as { win: boolean } | undefined;
       if (res) {
-        this.lcd.message(res.win && Math.random() < 0.6 ? '最後の一発…!!' : '最後の一発…', res.win ? '#ffd23f' : '#fff', 2400);
+        this.lcd.neon('LAST', res.win && Math.random() < 0.5 ? '#ffd23f' : '#3ad8ff', 1800, '最後の一発…');
         if (res.win && Math.random() < 0.4) this.reels.setFlash('rainbow', 800);
       }
     }
@@ -336,7 +378,7 @@ export class MachineScreen {
     // サークル命中
     if (this.circles && (this.circles.hits.length || this.circles.sevens.length)) {
       this.circleShown = true; sound.hit(); this.lcd.flash('#ffe0a0', 140);
-      if (this.circles.sevens.length) { this.reels.setFlash('rainbow', 1200); sound.fanfare('small'); }
+      if (this.circles.sevens.length) { this.reels.setFlash('rainbow', 1200); this.lcd.burst('#ffd23f'); this.lamp('rainbow', 1500); this.blinkCab(); sound.fanfare('small'); }
     }
     if (['CH_S', 'CHANCE', 'CR', 'CH_W'].includes(d.role) && ['NORMAL', 'CHG', 'CZ', 'EP'].includes(prev)) {
       const name = d.tier === 'PREMIUM' ? 'プレミアムチェリー' : d.tier === 'STRONG' ? '強チャンス目' : ROLE_LABEL[d.role];
@@ -360,53 +402,60 @@ export class MachineScreen {
       switch (e.t) {
         case 'HIGH': if (Math.random() < 0.3) L.message('空気が変わった…?', '#ffb080', 1200); break;
         case 'BULLET': if (e.n >= BULLET_MAX) { L.message('弾丸MAX! CZ抽選!', '#ffb020', 1400); sound.chance(); await sleep(700); } break;
-        case 'CHG_START': L.cutin('GUN CHARGE', '#ffb020', '液晶ゲーム数 大量加算のチャンス!'); sound.cutin(); await sleep(1500); break;
+        case 'CHG_START': L.cutin('GUN CHARGE', '#3aff9a', '液晶ゲーム数 大量加算のチャンス!'); L.say(RAY, line('CHG')); this.lamp('green', 1600); sound.cutin(); await sleep(1500); break;
         case 'CHG_END': L.message('ガンチャージ終了', '#fff', 1400); await sleep(700); break;
-        case 'CZ_START': L.cutin('SQUAD FIGHT', '#ff3b1f', e.why === '規定ゲーム数' ? '規定ゲーム数到達! 成功期待度 約55%' : `${e.why}契機! 成功期待度 約55%`); sound.cutin(); sound.bgm('CZ'); await sleep(1600); break;
-        case 'THE_END': L.title('LAST SHOT MODE', 'AT確定!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
-        case 'CZ_JUDGE': L.cutin('JUDGE', '#ffd23f', '弾痕の数で当落告知!'); sound.cutin(); await sleep(1200); break;
+        case 'CZ_START': L.flare('#3ad8ff'); this.lamp('cyan', 1800); this.blinkCab(); L.say(RAY, line('CZ'), 3000); L.cutin('SQUAD FIGHT', '#3ad8ff', e.why === '規定ゲーム数' ? '規定ゲーム数到達! 成功期待度 約55%' : `${e.why}契機! 成功期待度 約55%`); sound.cutin(); sound.bgm('CZ'); await sleep(1600); break;
+        case 'THE_END': L.burst('#ff3a3a'); this.lamp('rainbow', 2600); L.title('LAST SHOT MODE', 'AT確定!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
+        case 'CZ_JUDGE': L.neon('NEXT JUDGE', '#ffd23f', 1500, '弾痕の数で当落告知!'); this.lamp('gold', 1500); sound.cutin(); await sleep(1200); break;
         case 'CZ_END':
-          if (e.win) { L.message(e.rev ? '逆転勝利!!' : 'MISSION CLEAR!!', '#ffd23f', 1600); await sleep(800); }
-          else { L.message('MISSION FAILED…', '#fff', 1800); sound.lose(); await sleep(1200); }
+          if (e.win) { L.burst(); L.win(e.rev ? '逆転勝利!!' : 'MISSION CLEAR!!'); this.reels.setFlash('rainbow', 1500); this.lamp('rainbow', 2400); this.blinkCab(); sound.fanfare('small'); await sleep(2000); }
+          else { L.message('MISSION FAILED…', '#fff', 1800); L.say(RAY, line('CZ_LOSE'), 2200); this.lamp('off', 1200); sound.lose(); await sleep(1200); }
           break;
         case 'EP_START': L.title('荒野の一騎討ち', '40G後 IRON RUSH確定!!', '#c060ff', 3000); sound.fanfare('at'); await sleep(2800); break;
         case 'AT_START':
-          this.reels.setFlash('blink', 1500);
+          if (e.why !== 'セット継続' && e.why !== 'ストック' && e.why !== '裏継続') { L.loading('IRON RUSH', '差枚数管理型AT', 2000); this.lamp('cyan', 2000); await sleep(1900); }
+          this.reels.setFlash('blink', 1500); L.burst('#ff9a1f'); this.lamp('orange', 2000); this.blinkCab(); L.say(RAY, line('AT'), 3000);
           L.title(e.why === 'セット継続' || e.why === 'ストック' || e.why === '裏継続' ? 'NEXT SET' : 'IRON RUSH', `初期差枚 ${e.remain}枚!!`, '#ff9a1f', 3200);
           sound.fanfare('at'); await sleep(3000); break;
         case 'STOCK': L.message('セットストック獲得!', '#ffd23f', 1500); await sleep(600); break;
         case 'CONT': L.title('CONTINUE', `${e.why}!!`, 'rainbow', 2400); sound.fanfare('uat'); await sleep(2200); break;
         case 'AT_HIGH': if (Math.random() < 0.5) L.message('高確率ゾーン突入!?', '#ff9a1f', 1200); break;
-        case 'SC_START': L.cutin('TARGET CHANCE', '#ff3b1f', `${e.why}契機! 勝利期待度 約50%`); sound.cutin(); await sleep(1600); break;
+        case 'SC_START': L.flare('#3aff9a'); this.lamp('green', 1800); L.say(RAY, line('SC'), 3000); L.cutin('TARGET CHANCE', '#3aff9a', `${e.why}契機! 勝利期待度 約50%`); sound.cutin(); await sleep(1600); break;
         case 'SC_END':
           if (e.win) {
-            this.reels.setFlash('rainbow', 1500);
-            L.title('TARGET DOWN!!', e.reward === 'COIN' ? `差枚 +${e.n}枚` : `特化ゾーン ${SP_NAMES[e.reward]}!!`, '#ffd23f', 2600);
-            sound.fanfare('at'); await sleep(2400);
-          } else { L.message('MISS…', '#fff', 1600); sound.lose(); await sleep(1200); }
+            this.reels.setFlash('rainbow', 1500); this.lamp('rainbow', 2600); this.blinkCab(); L.burst();
+            L.win(e.reward === 'COIN' ? `差枚 +${e.n}枚` : `特化ゾーン ${SP_NAMES[e.reward]}!!`);
+            sound.fanfare('at'); await sleep(2300);
+            L.say(RAY, line('SC_WIN'), 2000);
+          } else { L.message('MISS…', '#fff', 1600); L.say(RAY, line('SC_LOSE'), 2000); this.lamp('off', 1000); sound.lose(); await sleep(1200); }
           break;
         case 'PB_RIGHT': L.title('3 WINS!!', 'ファントムバトル権利獲得!!', 'rainbow', 3000); sound.fanfare('uat'); await sleep(2800); break;
-        case 'LAC_START': L.cutin('LAST CHANCE', '#ffd23f', '5G間 ターゲットチャンス高確率!'); sound.cutin(); await sleep(1500); break;
-        case 'SP_START': L.title(SP_NAMES[e.kind], '上乗せ特化ゾーン突入!!', e.kind === 'BE' ? 'rainbow' : '#7a4aff', 2800); sound.fanfare('uat'); await sleep(2600); break;
+        case 'LAC_START': this.lamp('gold', 1500); L.cutin('LAST CHANCE', '#ffd23f', '5G間 ターゲットチャンス高確率!'); sound.cutin(); await sleep(1500); break;
+        case 'SP_START': L.burst('#9a4aff'); this.lamp('purple', 2800); this.blinkCab(); L.title(SP_NAMES[e.kind], '上乗せ特化ゾーン突入!!', e.kind === 'BE' ? 'rainbow' : '#7a4aff', 2800); sound.fanfare('uat'); await sleep(2600); break;
         case 'SP_END': L.message(`${SP_NAMES[e.kind]} 終了  +${e.got}枚`, '#ffd23f', 2000); await sleep(1400); break;
-        case 'PB_START': L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? '覚醒状態! 勝率大幅アップ' : '上位ATをかけた5G'); sound.cutin(); await sleep(1600); break;
+        case 'PB_START': L.flare('#d070ff'); this.lamp('purple', 1800); L.say(RAY, line('PB'), 3000); L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? '覚醒状態! 勝率大幅アップ' : '上位ATをかけた5G'); sound.cutin(); await sleep(1600); break;
         case 'PB_END':
-          if (e.win) { L.message(e.kind === 'BE' ? 'BLADE END!!' : 'PHANTOM DOWN!!', '#ffd23f', 1600); await sleep(900); }
+          if (e.win) { L.burst(); L.win(e.kind === 'BE' ? 'BLADE END!!' : 'PHANTOM DOWN!!'); this.reels.setFlash('rainbow', 1500); this.lamp('rainbow', 2400); this.blinkCab(); sound.fanfare('at'); await sleep(2200); L.say(RAY, line('PB_WIN'), 2000); }
           else { L.message('PHANTOM BATTLE 敗北…', '#fff', 1800); sound.lose(); await sleep(1300); }
           break;
         case 'UAT_START':
-          this.reels.setFlash('rainbow', 2500);
+          L.loading('IRON RUSH ∞', '上位AT', 2000); this.lamp('cyan', 2000); await sleep(1900);
+          this.reels.setFlash('rainbow', 2500); L.burst('#fff2b0'); this.lamp('rainbow', 3400); this.blinkCab(900); L.say(RAY, line('UAT'), 3000);
           L.title('IRON RUSH ∞', `上位AT 差枚${e.remain}枚${e.ultima ? ' [覚醒]' : ''}`, 'rainbow', 3400); sound.fanfare('uat'); await sleep(3200); break;
-        case 'AT_END': L.title('RESULT', `${e.got}枚 獲得`, '#ffd23f', 3000); sound.fanfare('small'); await sleep(2800); break;
+        case 'AT_END': L.say(RAY, line('END'), 3000); L.title('RESULT', `${e.got}枚 獲得`, '#ffd23f', 3000); sound.fanfare('small'); await sleep(2800); break;
         case 'END_SCREEN': if (e.kind !== 'default') { L.message(`終了画面: ${END_SCREEN_TEXT[e.kind] ?? e.kind}`, '#ffe0a0', 2600); await sleep(1500); } break;
         case 'TROPHY': this.showTrophy(e.color); break;
-        case 'PULLBACK': L.title('引き戻し!!', 'IRON RUSH 再突入!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
+        case 'PULLBACK': L.burst(); this.lamp('rainbow', 2600); this.blinkCab(); L.title('引き戻し!!', 'IRON RUSH 再突入!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
         case 'GOAL': case 'CHARGE': case 'ADD': case 'FREEZE': break;
       }
     }
     void d;
     if (charge > 0) { L.addPop(charge, 'G'); sound.add(); await sleep(700); }
-    if (adds > 0) { L.addPop(adds, '枚'); sound.add(); await sleep(900); }
+    if (adds > 0) {
+      L.bigAdd(adds, '枚'); sound.add(); this.lamp(adds >= 300 ? 'rainbow' : adds >= 100 ? 'gold' : adds >= 50 ? 'red' : 'purple', 1600);
+      if (adds >= 100) { this.reels.setFlash('gold', 1200); this.blinkCab(); }
+      await sleep(1300);
+    }
   }
 
   private showTrophy(color: keyof typeof TROPHY_TEXT) {
@@ -535,7 +584,9 @@ const TEMPLATE = (label: string) => `
   <div class="cab-main">
     <div class="side-l"><div class="trophy" title="トロフィー"></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
     <div class="screen">
+      <i class="led l"></i><i class="led r"></i>
       <canvas class="lcd"></canvas>
+      <div class="infobar"><span class="ib-l"></span><span class="ib-r"></span></div>
       <div class="reel-window"><canvas class="reels"></canvas><canvas class="reel-ov"></canvas></div>
     </div>
     <button class="rifle" aria-label="ライフルギミック">${RIFLE_SVG}</button>

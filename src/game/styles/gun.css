@@ -96,3 +96,48 @@
 .m-gun .help { display: none; position: absolute; inset: 160px 40px auto; z-index: 10; max-height: 1100px; overflow: auto; padding: 24px 30px; border-radius: 16px; background: rgba(12,12,10,.95); border: 2px solid #ff8a1f; font-size: 17px; line-height: 1.6; }
 .m-gun .help.show { display: block; }
 .m-gun .help h3 { color: #ff8a1f; margin: 10px 0 6px; } .m-gun .help .close { text-align: center; color: #aaa; }
+
+/* ===== 筐体ライティング（状態色 --lc で連動） ===== */
+.m-gun .cabinet { --lc: #ff3a1a; --lc2: #ff9a5a;
+  background: linear-gradient(90deg, #2a3020 0%, #4a5236 7%, #353b28 18%, #2b2f22 50%, #353b28 82%, #4a5236 93%, #2a3020 100%); }
+.m-gun .cabinet[data-lamp="red"]     { --lc: #ff2a1a; --lc2: #ff8a6a; }
+.m-gun .cabinet[data-lamp="orange"]  { --lc: #ff7a10; --lc2: #ffd08a; }
+.m-gun .cabinet[data-lamp="pink"]    { --lc: #ff3aa8; --lc2: #ffb0e0; }
+.m-gun .cabinet[data-lamp="green"]   { --lc: #2aff7a; --lc2: #c0ffd8; }
+.m-gun .cabinet[data-lamp="cyan"]    { --lc: #2ad8ff; --lc2: #c8f4ff; }
+.m-gun .cabinet[data-lamp="gold"]    { --lc: #ffc21a; --lc2: #fff0b0; }
+.m-gun .cabinet[data-lamp="purple"]  { --lc: #a040ff; --lc2: #e0b8ff; }
+.m-gun .cabinet[data-lamp="off"]     { --lc: #111; --lc2: #222; }
+.m-gun .cabinet[data-lamp="rainbow"] { --lc: #ff3a3a; --lc2: #fff; }
+.m-gun .cabinet[data-lamp="rainbow"] .light-bar, .m-gun .cabinet[data-lamp="rainbow"] .logo-plate, .m-gun .cabinet[data-lamp="rainbow"] .led { animation: gun-rb 1s linear infinite; }
+.m-gun .cab-head { background: linear-gradient(180deg, #5a6244, #2a2f22); }
+/* 上部ライトバー */
+.m-gun .light-bar { background: linear-gradient(90deg, var(--lc), var(--lc2), var(--lc)); box-shadow: 0 0 26px var(--lc), 0 0 60px var(--lc); animation: gun-bar 1.6s ease-in-out infinite; transition: background .25s, box-shadow .25s; }
+/* ロゴは背面発光のライトボックス */
+.m-gun .logo-plate { background: radial-gradient(ellipse at 50% 40%, var(--lc2), var(--lc) 70%); border: 5px solid #1a1d14;
+  box-shadow: inset 0 0 18px rgba(0,0,0,.6), 0 0 26px var(--lc), 0 4px 0 #111; transition: background .25s, box-shadow .25s; }
+.m-gun .logo { font-style: italic; color: #fff; text-shadow: 0 0 6px #fff, 0 0 18px var(--lc), 0 3px 0 rgba(0,0,0,.6); -webkit-text-stroke: 1.5px rgba(60,20,0,.7); }
+.m-gun .mode-name { color: #fff; text-shadow: 0 1px 2px #000; }
+.m-gun .cabinet[data-lamp="off"] .logo { color: #333; text-shadow: none; }
+/* 液晶の左右LEDストリップ */
+.m-gun .screen { border-color: #1a1d14; box-shadow: inset 0 0 0 2px var(--lc), 0 0 0 3px #5a6244, 0 0 24px var(--lc); transition: box-shadow .25s; }
+.m-gun .led { position: absolute; top: 8px; bottom: 8px; width: 7px; z-index: 3; border-radius: 4px; pointer-events: none;
+  background: repeating-linear-gradient(180deg, var(--lc2) 0 10px, var(--lc) 10px 22px); box-shadow: 0 0 14px var(--lc), 0 0 30px var(--lc);
+  background-size: 100% 44px; animation: gun-led 0.9s linear infinite; }
+.m-gun .led.l { left: 4px; } .m-gun .led.r { right: 4px; animation-direction: reverse; }
+@keyframes gun-led { to { background-position: 0 44px; } }
+.m-gun .cabinet[data-lamp="off"] .led { box-shadow: none; animation: none; }
+/* 全体フラッシュ */
+.m-gun .cabinet.blink::after { content: ''; position: absolute; inset: 0; z-index: 8; pointer-events: none; background: radial-gradient(circle at 50% 30%, rgba(255,255,255,.55), var(--lc) 60%, transparent 90%); mix-blend-mode: screen; animation: gun-blink .6s ease-out 1 forwards; }
+@keyframes gun-blink { 0% { opacity: 1; } 100% { opacity: 0; } }
+/* ストップボタン: 押せる時は赤く点灯、ナビ対象は青 */
+.m-gun .stops { background: linear-gradient(180deg, #4a5236, #2a2f22); box-shadow: inset 0 -4px 0 rgba(0,0,0,.4), inset 0 2px 0 rgba(255,255,255,.15); }
+.m-gun .btn-stop { background: radial-gradient(circle at 40% 35%, #6a3a2a, #2a1008 70%); box-shadow: 0 6px 0 #111, inset 0 0 0 4px #3a3a30; }
+.m-gun .btn-stop.lit { background: radial-gradient(circle at 40% 35%, #ffd0c0, #ff3a1a 55%, #a01000 80%); box-shadow: 0 6px 0 #111, inset 0 0 0 4px #ff9a7a, 0 0 26px #ff3a1a; }
+.m-gun .btn-stop.lit.navi { background: radial-gradient(circle at 40% 35%, #e0f8ff, #2ab0ff 55%, #0050a0 80%); box-shadow: 0 6px 0 #111, inset 0 0 0 4px #9ae0ff, 0 0 30px #2ab0ff; }
+.m-gun .controls { background: linear-gradient(180deg, #5a6244, #353b28); }
+.m-gun .panel { background: linear-gradient(180deg, #4a5236, #2b2f22); }
+.m-gun .low-panel { box-shadow: 0 0 0 3px var(--lc), 0 0 22px var(--lc); }
+.m-gun .reel-window { box-shadow: 0 0 0 4px #1a1d14, 0 0 0 6px var(--lc), 0 -30px 60px rgba(0,0,0,.6); }
+.m-gun .infobar { position: absolute; left: 14px; right: 14px; bottom: 0; height: 18px; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+  font: 700 13px/1 "Courier New", monospace; color: #9ae8ff; text-shadow: 0 0 6px #2ad8ff; border-top: 1px solid rgba(42,216,255,.5); }
