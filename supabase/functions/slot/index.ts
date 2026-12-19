@@ -12,7 +12,7 @@ const admin = createClient(URL, SERVICE_KEY, { auth: { persistSession: false } }
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const json = (body: unknown, status = 200) =>
@@ -63,7 +63,11 @@ const store: Store = {
 const server = new GameServer(store, rng);
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method === 'OPTIONS') {
+    // supabase-js は region 指定時に x-region 等を付けるため、要求されたヘッダーをそのまま許可する
+    const reqHeaders = req.headers.get('Access-Control-Request-Headers');
+    return new Response('ok', { headers: reqHeaders ? { ...cors, 'Access-Control-Allow-Headers': reqHeaders } : cors });
+  }
   if (req.method !== 'POST') return json({ error: 'METHOD' }, 405);
   try {
     const auth = req.headers.get('Authorization') ?? '';

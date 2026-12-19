@@ -13,7 +13,7 @@
 
 - [x] Supabase 本番プロジェクト `astral-link-slot`（ref: tmtwkmfuxlexcuezveyg, 東京）作成
   - マイグレーション2本適用（init / harden_grants）、20台・初期設定投入、関数権限を確認（anon不可・commit_gameはservice_roleのみ）
-  - Edge Function `slot` v2 デプロイ（ACTIVE, verify_jwt）
+  - Edge Function `slot` v3 デプロイ（ACTIVE, verify_jwt）
   - `.env.production` に URL / publishable key を設定（`npm run build` で本番接続）
 - [x] 本番結合テスト（一時テストユーザーで実施後に削除・台データもリセット済み）
   - 44項目合格: ログイン、初期1000枚付与、ホール20台、設定値非公開、RLS（machines直読み不可・commit_game不可・自分のコイン改ざん不可）、未着席レバー拒否、着席→30G 遊技でコイン整合、不正停止データ拒否、DB残高一致、ログ記録、離席、保留中の再レバーで同一抽選（引き直し不可）
@@ -23,7 +23,9 @@
 
 - [x] フロント公開: Render 静的サイト https://astral-link-slot.onrender.com （管理: /admin.html）
   - ブランチ `claude/epic-franklin-nqqj3y` への push で自動デプロイ（build: `npm ci && npm run build`, publish: `dist`）
-  - 公開サイトの表示・Supabase 接続・コンソールエラー0件を確認。ゲストはダッシュボードで匿名サインイン有効化まで不可（エラー表示は正常）
+  - 公開サイトの表示・Supabase 接続・コンソールエラー0件を確認。
+  - 不具合修正: region 指定で付く `x-region` ヘッダーが CORS で拒否され、ブラウザから「通信エラー」→ Edge Function の preflight で要求ヘッダーを許可（v3）。公開サイトで実ブラウザのログイン→着席→3G 遊技→DB残高一致を確認
+  -ゲストはダッシュボードで匿名サインイン有効化まで不可（エラー表示は正常）
 
 ## 未検証・未実施
 - [ ] Supabase Auth の Site URL を公開 URL に設定（メール確認リンクの戻り先。未設定だと localhost に飛ぶ）
