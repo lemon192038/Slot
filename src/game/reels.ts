@@ -113,7 +113,9 @@ export class ReelView {
     this.update(now);
     const c = this.ctx;
     c.clearRect(0, 0, REELS_W, REELS_H);
-    c.fillStyle = '#05060c';
+    const og = c.createLinearGradient(0, 0, 0, REELS_H);
+    og.addColorStop(0, '#ffd1e6'); og.addColorStop(0.5, '#fff0f7'); og.addColorStop(1, '#ffd1e6');
+    c.fillStyle = og;
     c.fillRect(0, 0, REELS_W, REELS_H);
     for (let i = 0; i < 3; i++) {
       const r = this.reels[i];
@@ -122,7 +124,7 @@ export class ReelView {
       c.beginPath(); c.rect(x, y, CELL_W, CELL_H * 3); c.clip();
       // 背景（バックライト）
       const bg = c.createLinearGradient(x, 0, x + CELL_W, 0);
-      bg.addColorStop(0, '#d9dde6'); bg.addColorStop(0.5, '#ffffff'); bg.addColorStop(1, '#d9dde6');
+      bg.addColorStop(0, '#f3dbe8'); bg.addColorStop(0.5, '#fffafd'); bg.addColorStop(1, '#f3dbe8');
       c.fillStyle = bg; c.fillRect(x, y, CELL_W, CELL_H * 3);
       const fast = r.state === 'spin' || r.state === 'reverse' || (r.state === 'stopping' && r.rem > 1.2) || (r.state === 'accel' && now - r.t0 > 160);
       const base = Math.floor(r.p);
@@ -139,15 +141,15 @@ export class ReelView {
       }
       // 円筒の陰影
       const sh = c.createLinearGradient(0, y, 0, y + CELL_H * 3);
-      sh.addColorStop(0, 'rgba(0,0,0,0.55)'); sh.addColorStop(0.18, 'rgba(0,0,0,0.05)');
-      sh.addColorStop(0.82, 'rgba(0,0,0,0.05)'); sh.addColorStop(1, 'rgba(0,0,0,0.6)');
+      sh.addColorStop(0, 'rgba(120,40,90,0.4)'); sh.addColorStop(0.18, 'rgba(0,0,0,0.03)');
+      sh.addColorStop(0.82, 'rgba(0,0,0,0.03)'); sh.addColorStop(1, 'rgba(120,40,90,0.45)');
       c.fillStyle = sh; c.fillRect(x, y, CELL_W, CELL_H * 3);
       const gl = c.createLinearGradient(x, 0, x + CELL_W, 0);
       gl.addColorStop(0, 'rgba(0,0,0,0.35)'); gl.addColorStop(0.15, 'rgba(255,255,255,0)'); gl.addColorStop(0.85, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(0,0,0,0.35)');
       c.fillStyle = gl; c.fillRect(x, y, CELL_W, CELL_H * 3);
       c.restore();
       // 枠
-      c.strokeStyle = 'rgba(180,200,255,0.35)'; c.lineWidth = 2;
+      c.strokeStyle = '#ff9cc8'; c.lineWidth = 3;
       c.strokeRect(x - 1, y - 1, CELL_W + 2, CELL_H * 3 + 2);
     }
     // 入賞ライン
@@ -169,7 +171,7 @@ export class ReelView {
       }
     }
     // 有効ライン表示（左右の小ランプ）
-    c.fillStyle = 'rgba(255,220,120,0.8)';
+    c.fillStyle = '#ff5fa2';
     for (let row = 0; row < 3; row++) {
       const py = PAD_Y + row * CELL_H + CELL_H / 2;
       c.beginPath(); c.arc(GAP / 2, py, 4, 0, Math.PI * 2); c.fill();

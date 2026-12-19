@@ -62,14 +62,18 @@ describe('GameServer', () => {
       await g.settle('u1', 'm1', order.map(r => ({ reel: r, pos: Math.floor(Math.random() * 21) })));
       const s: MState = t.s.state;
       seen.add(s.mode);
-      expect(s.atGames).toBeGreaterThanOrEqual(0);
-      if (s.mode === 'AT') expect(s.atGames).toBeGreaterThan(0);
+      if (s.mode === 'AT' || s.mode === 'UAT') expect(s.remain).toBeGreaterThan(0);
+      if (s.mode === 'NORMAL' || s.mode === 'CHG' || s.mode === 'CZ' || s.mode === 'EP') expect(s.remain).toBe(0);
+      expect(s.wins).toBeLessThanOrEqual(3);
+      expect(s.czLeft).toBeGreaterThanOrEqual(0);
       if (s.mode === 'NORMAL') expect(s.chainNet).toBe(0);
       if (CHAIN_MODES.includes(s.mode)) expect(s.chainNet).toBeLessThan(2400 + 15);
       expect(s.ceiling).toBeLessThanOrEqual(800);
     }
     expect(seen.has('AT')).toBe(true);
     expect(seen.has('CZ')).toBe(true);
+    expect(seen.has('BTL')).toBe(true);
+    expect(seen.has('CHG')).toBe(true);
     expect(t.s.stats.games).toBe(100_000);
   }, 300_000);
 });

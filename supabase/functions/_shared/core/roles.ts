@@ -23,8 +23,8 @@ function fill(t: Table): Table {
 export const TABLES: Record<'NORMAL' | 'AT' | 'BONUS', Table> = {
   // 通常時: リプレイ1/7.3 押し順ベル計1/3 共通ベル1/40
   NORMAL: fill([['RP', 8978], ['BELL_1', 7282], ['BELL_2', 7282], ['BELL_3', 7282], ['BELL_CMN', 1638], ...RARES]),
-  // AT中: RT(リプレイ高確率)+ベル優遇
-  AT: fill([['RP', 30000], ['BELL_1', 9500], ['BELL_2', 9500], ['BELL_3', 9500], ['BELL_CMN', 1638], ...RARES]),
+  // AT中: 押し順ベル優遇（ナビ通りで純増約3.6枚/G、上位ATはベル15枚で約7.2枚/G）
+  AT: fill([['RP', 22938], ['BELL_1', 12900], ['BELL_2', 12900], ['BELL_3', 12900], ['BELL_CMN', 1638], ...RARES]),
   // ボーナス中: 共通ベル高確率
   BONUS: fill([['RP', 6000], ['BELL_CMN', 52000], ...RARES]),
 };

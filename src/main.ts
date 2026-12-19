@@ -62,7 +62,7 @@ function loginView(msg?: string) {
   });
 }
 
-const MODE_BADGE: Record<string, string> = { NORMAL: '', CZ: 'cz', BIG: 'big', REG: 'reg', AT: 'at', OD: 'at', UAT: 'uat', LJ: 'at' };
+const MODE_BADGE: Record<string, string> = { NORMAL: '', CHG: 'cz', CZ: 'cz', EP: 'cz', BIG: 'big', REG: 'reg', AT: 'at', BTL: 'at', OD: 'at', UAT: 'uat', LJ: 'at' };
 
 function card(m: HallMachine) {
   const status = !m.enabled ? '<span class="st off">停止中</span>' : m.mine ? '<span class="st mine">あなたの台</span>' : m.occupied ? '<span class="st busy">遊技中</span>' : '<span class="st free">空き台</span>';

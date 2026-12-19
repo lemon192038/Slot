@@ -1,38 +1,61 @@
-// ゲーム性（通常→CZ→AT→上位AT／ボーナス）の状態遷移。レバーオン時に抽選し、全停止後に結果を確定する。
-import { drawRole, isBell, isRare, TABLES, type Role } from './roles.ts';
+// ゲーム性の状態遷移。レバーオン時に抽選し、全停止後に結果を確定する。
+// 通常(規定ゲーム数/スターチャージ) → CZ デュオミッション(約55%) or メモリーエピソード → AT LINK RUSH(差枚数管理, 純増約3.6枚)
+// AT中: レア役・ゲーム数でシュートチャンス(約50%) → 勝利で差枚上乗せ or スターパレード(特化)。3勝でファイナルジャッジ権利
+// AT差枚消化 → (権利あり)ファイナルジャッジ → 勝利で上位AT ASTRAL RUSH(純増約7.2枚) → 差枚消化後はファイナルジャッジへ(勝率アップ)
+import { drawRole, isBell, TABLES, type Role } from './roles.ts';
 import { PUSH_BELL, resolveStops, type Flag, type Press } from './control.ts';
 import { evaluate, type EvalResult } from './reels.ts';
 
-export type Mode = 'NORMAL' | 'CZ' | 'BIG' | 'REG' | 'AT' | 'OD' | 'UAT' | 'LJ';
+export type Mode = 'NORMAL' | 'CHG' | 'CZ' | 'EP' | 'BIG' | 'REG' | 'AT' | 'BTL' | 'OD' | 'LJ' | 'UAT';
 export const MODE_NAMES: Record<Mode, string> = {
-  NORMAL: '通常', CZ: 'DIVE ZONE', BIG: 'LINK BIG', REG: 'LINK REG', AT: 'LINK RUSH',
-  OD: 'OVERDRIVE', UAT: 'ASTRAL RUSH', LJ: 'LAST JUDGE',
+  NORMAL: '通常', CHG: 'スターチャージ', CZ: 'デュオミッション', EP: 'メモリーエピソード', BIG: 'LINK BIG', REG: 'LINK REG',
+  AT: 'LINK RUSH', BTL: 'シュートチャンス', OD: 'スターパレード', LJ: 'ファイナルジャッジ', UAT: 'ASTRAL RUSH',
 };
-export const CHAIN_MODES: Mode[] = ['AT', 'OD', 'UAT', 'LJ'];
+export const CHAIN_MODES: Mode[] = ['AT', 'BTL', 'OD', 'LJ', 'UAT'];
+const NORMAL_FAMILY: Mode[] = ['NORMAL', 'CHG', 'CZ'];
+const CONSUME: Mode[] = ['AT', 'BTL', 'OD', 'UAT']; // 差枚を消化するモード（ファイナルジャッジ中は消化しない）
 export const BET = 3;
-export const CEILING = 800;          // 天井ゲーム数
+export const CEILING = 800;          // 天井（通常時の実ゲーム数）
 export const CHAIN_LIMIT = 2400;     // 有利区間差枚上限
 export const BONUS_CAP = { BIG: 210, REG: 90 };
 export const CZ_GAMES = 10;
-export const UAT_SET = 20;
-export const OD_GAMES = 5;
+export const CHG_GAMES = 8;
+export const EP_GAMES = 40;
+export const BTL_GAMES = 5;
+export const OD_GAMES = 10;
+export const LJ_GAMES = 5;
+export const AT_BASE = 150;          // AT初期差枚
+export const UAT_BASE = 200;         // 上位AT初期差枚
+export const MAX_WINS = 3;
+export const UAT_BELL_BONUS = 6;     // 上位AT中はベルが15枚役に昇格（9+6）
 
 export interface MState {
   mode: Mode;
   games: number;        // 総ゲーム数
   sinceHit: number;     // 現在ゲーム数（前回当選から）
-  ceiling: number;      // 天井カウンタ（AT当選でリセット）
+  ceiling: number;      // 天井カウンタ（通常時の実ゲーム数, AT当選でリセット）
+  normG: number;        // CZ規定ゲーム数への進行度（スターチャージで加算）
+  czGoal: number;       // CZ規定ゲーム数（0=未決定）
   czLeft: number;
+  chgLeft: number;
+  epLeft: number;
   flag: Flag;           // 持ち越し中のボーナスフラグ
   flagAt: boolean;      // フラグ成立時に決定済みのボーナス後AT
   bonusPay: number;
-  bonusAfter: Mode;     // ボーナス終了後に戻るモード
+  bonusAfter: Mode;     // ボーナス終了後に戻るモード（NORMAL=通常系）
   bonusAt: boolean;     // ボーナス後AT確定
-  atGames: number;
-  odGames: number;
+  remain: number;       // AT/上位AT の残り差枚
+  atG: number;          // AT中ゲーム数（ゲーム数契機のシュートチャンス用）
+  wins: number;         // シュートチャンス勝利数（最大3）
+  fbRight: boolean;     // ファイナルジャッジ権利
+  btlLeft: number;
+  btlPts: number;       // バトル中ポイント（小役を引くほどチャンス）
+  odLeft: number;
   odAfter: Mode;
-  uatGames: number;
-  uatSets: number;
+  ljLeft: number;
+  ljPts: number;
+  ljBoost: boolean;     // 上位AT後のファイナルジャッジ（勝率アップ）
+  uatCount: number;
   chainNet: number;     // 有利区間（AT連チャン中）の差枚
   chainGot: number;     // 獲得枚数表示用（払出合計）
   replay: boolean;      // 次ゲームはリプレイ（ベット不要）
@@ -40,32 +63,52 @@ export interface MState {
 }
 
 export const initialState = (): MState => ({
-  mode: 'NORMAL', games: 0, sinceHit: 0, ceiling: 0, czLeft: 0, flag: null, flagAt: false, bonusPay: 0,
-  bonusAfter: 'NORMAL', bonusAt: false, atGames: 0, odGames: 0, odAfter: 'AT', uatGames: 0,
-  uatSets: 0, chainNet: 0, chainGot: 0, replay: false, lastAdd: 0,
+  mode: 'NORMAL', games: 0, sinceHit: 0, ceiling: 0, normG: 0, czGoal: 0, czLeft: 0, chgLeft: 0, epLeft: 0,
+  flag: null, flagAt: false, bonusPay: 0, bonusAfter: 'NORMAL', bonusAt: false,
+  remain: 0, atG: 0, wins: 0, fbRight: false, btlLeft: 0, btlPts: 0, odLeft: 0, odAfter: 'AT',
+  ljLeft: 0, ljPts: 0, ljBoost: false, uatCount: 0, chainNet: 0, chainGot: 0, replay: false, lastAdd: 0,
 });
 
 // ---- 設定差（index 0..5 = 設定1..6）----
 export const SETTING = {
-  bigBase: [1 / 1000, 1 / 990, 1 / 970, 1 / 940, 1 / 910, 1 / 870],
-  regBase: [1 / 1600, 1 / 1570, 1 / 1530, 1 / 1480, 1 / 1420, 1 / 1360],
-  czWeak: [0.05, 0.052, 0.055, 0.06, 0.065, 0.07],
-  czCrystal: [0.07, 0.072, 0.075, 0.08, 0.085, 0.09],
-  czChance: [0.18, 0.185, 0.19, 0.20, 0.21, 0.22],
-  czAny: [1 / 1600, 1 / 1560, 1 / 1500, 1 / 1420, 1 / 1340, 1 / 1250],
-  czMult: [0.58, 0.60, 0.63, 0.67, 0.72, 0.80],
-  postBig: [0.22, 0.24, 0.27, 0.31, 0.35, 0.40],
-  postReg: [0.07, 0.08, 0.09, 0.11, 0.12, 0.14],
-  odChance: [0.15, 0.15, 0.16, 0.17, 0.18, 0.20],
-  addWeak: [0.30, 0.30, 0.31, 0.32, 0.33, 0.35],
-  ljRate: [0.08, 0.085, 0.09, 0.10, 0.11, 0.12],
-  uatRate: [0.10, 0.10, 0.11, 0.11, 0.12, 0.13],
-  uatCont: [0.78, 0.785, 0.79, 0.80, 0.82, 0.85],
+  bigBase: [1 / 1100, 1 / 1090, 1 / 1075, 1 / 1060, 1 / 1040, 1 / 1020],
+  regBase: [1 / 1700, 1 / 1680, 1 / 1650, 1 / 1620, 1 / 1590, 1 / 1550],
+  // CZ規定ゲーム数の振り分け（[ゲーム数, 重み]）
+  goal: [
+    [[100, 3], [200, 6], [300, 11], [400, 17], [500, 21], [600, 20], [700, 22]],
+    [[100, 3], [200, 7], [300, 12], [400, 18], [500, 21], [600, 19], [700, 20]],
+    [[100, 4], [200, 8], [300, 13], [400, 18], [500, 21], [600, 19], [700, 17]],
+    [[100, 4], [200, 8], [300, 14], [400, 19], [500, 21], [600, 19], [700, 15]],
+    [[100, 5], [200, 9], [300, 15], [400, 19], [500, 21], [600, 18], [700, 13]],
+    [[100, 6], [200, 10], [300, 16], [400, 20], [500, 20], [600, 17], [700, 11]],
+  ] as [number, number][][],
+  czWeak: [0.01, 0.011, 0.012, 0.013, 0.014, 0.016],
+  czCrystal: [0.015, 0.016, 0.017, 0.018, 0.02, 0.022],
+  czChance: [0.06, 0.062, 0.065, 0.07, 0.075, 0.08],
+  chgRare: [0.20, 0.21, 0.22, 0.24, 0.26, 0.30],   // レア役からスターチャージ
+  chgBig: [0.10, 0.10, 0.11, 0.12, 0.13, 0.15],    // スターチャージ中の大量加算（3倍）
+  czMult: [1.36, 1.38, 1.41, 1.44, 1.48, 1.53],    // CZ成功率（約52〜60%）
+  epRate: [0.17, 0.18, 0.20, 0.22, 0.24, 0.26],    // CZ失敗時のエピソード突入率
+  postBig: [0.15, 0.16, 0.18, 0.20, 0.22, 0.25],
+  postReg: [0.05, 0.055, 0.06, 0.07, 0.08, 0.09],
+  btlBase: [0.13, 0.135, 0.14, 0.15, 0.16, 0.17],   // シュートチャンス基本勝率（+ポイント）
+  ljBase: [0.06, 0.065, 0.07, 0.08, 0.09, 0.10],    // ファイナルジャッジ基本勝率（+ポイント）
+  ljBoost: [0.18, 0.18, 0.19, 0.19, 0.20, 0.21],   // 上位AT後の勝率上乗せ
 };
 
+const CHARGE_N: Record<Role, number> = { NONE: 2, RP: 3, BELL_1: 5, BELL_2: 5, BELL_3: 5, BELL_CMN: 10, CH_W: 15, CR: 15, CHANCE: 30, CH_S: 50 };
+const BTL_PTS: Record<Role, number> = { NONE: 0, RP: 5, BELL_1: 10, BELL_2: 10, BELL_3: 10, BELL_CMN: 15, CH_W: 25, CR: 25, CHANCE: 40, CH_S: 100 };
+const OD_ADD: Record<Role, number> = { NONE: 5, RP: 10, BELL_1: 10, BELL_2: 10, BELL_3: 10, BELL_CMN: 20, CH_W: 30, CR: 30, CHANCE: 50, CH_S: 100 };
+const CZ_BASE: Record<Role, number> = { NONE: 0.02, RP: 0.03, BELL_1: 0.04, BELL_2: 0.04, BELL_3: 0.04, BELL_CMN: 0.15, CH_W: 0.4, CR: 0.5, CHANCE: 0.7, CH_S: 1 };
+const PTS_RATE = 0.008;
+export const BTL_POINTS = BTL_PTS;
+
+export type BtlReward = 'COIN' | 'OD';
 export type Act =
-  | { t: 'CZ' } | { t: 'AT_WIN'; why: string } | { t: 'ADD'; n: number } | { t: 'OD' } | { t: 'UAT' }
-  | { t: 'FREEZE' } | { t: 'CZ_WIN' } | { t: 'LJ'; ok: boolean } | { t: 'UAT_CONT'; ok: boolean } | { t: 'BONUS_AT' };
+  | { t: 'GOAL'; n: number } | { t: 'CZ'; why: string } | { t: 'CHG' } | { t: 'CHARGE'; n: number; big: boolean }
+  | { t: 'AT_WIN'; why: string } | { t: 'CZ_WIN' } | { t: 'EP' } | { t: 'BTL'; why: string }
+  | { t: 'BTL_RESULT'; win: boolean; reward: BtlReward; n: number } | { t: 'ADD'; n: number } | { t: 'OD' }
+  | { t: 'LJ_RESULT'; win: boolean; ultimate: boolean } | { t: 'FREEZE' } | { t: 'BONUS_AT' };
 
 export interface Decision {
   role: Role;
@@ -91,7 +134,7 @@ const pick = <T>(rng: Rng, items: [T, number][]): T => {
 
 const tableFor = (m: Mode) => (m === 'BIG' || m === 'REG') ? TABLES.BONUS : CHAIN_MODES.includes(m) ? TABLES.AT : TABLES.NORMAL;
 
-/** レバーオン: 小役・ボーナス・各種上乗せ等をすべてここで抽選する */
+/** レバーオン: 小役・ボーナス・CZ・AT・バトル結果などをすべてここで抽選する */
 export function lever(st: MState, setting: number, rng: Rng): Decision {
   const si = Math.min(5, Math.max(0, setting - 1));
   const mode = st.mode;
@@ -103,7 +146,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   // ボーナスフラグ
   let flag: Flag = st.flag, newFlag = false;
   if (!flag && !inBonus) {
-    const add: Partial<Record<Role, [number, number]>> = { CH_W: [0.01, 0.01], CH_S: [0.10, 0.04], CR: [0.01, 0.01], CHANCE: [0.05, 0.02] };
+    const add: Partial<Record<Role, [number, number]>> = { CH_W: [0.004, 0.004], CH_S: [0.05, 0.02], CR: [0.004, 0.004], CHANCE: [0.02, 0.01] };
     const [ab, ar] = add[role] ?? [0, 0];
     const v = rng();
     const pb = SETTING.bigBase[si] + ab, pr = SETTING.regBase[si] + ar;
@@ -117,50 +160,74 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   const freeze = !inBonus && rng() < 1 / 8192;
   if (freeze) acts.push({ t: 'FREEZE' });
 
-  if (mode === 'NORMAL') {
-    if (st.ceiling + 1 >= CEILING) acts.push({ t: 'AT_WIN', why: '天井' });
-    else if (role === 'CH_S') { const v = rng(); if (v < 0.15) acts.push({ t: 'AT_WIN', why: '強チェリー' }); else if (v < 0.6) acts.push({ t: 'CZ' }); }
-    else if (role === 'CHANCE') { const v = rng(); if (v < 0.03) acts.push({ t: 'AT_WIN', why: 'チャンス目' }); else if (v < 0.03 + SETTING.czChance[si]) acts.push({ t: 'CZ' }); }
-    else if (role === 'CH_W') { if (rng() < SETTING.czWeak[si]) acts.push({ t: 'CZ' }); }
-    else if (role === 'CR') { if (rng() < SETTING.czCrystal[si]) acts.push({ t: 'CZ' }); }
-    else if (rng() < SETTING.czAny[si]) acts.push({ t: 'CZ' });
-  } else if (mode === 'CZ') {
-    const base: Record<Role, number> = { NONE: 0.02, RP: 0.03, BELL_1: 0.04, BELL_2: 0.04, BELL_3: 0.04, BELL_CMN: 0.15, CH_W: 0.4, CR: 0.5, CHANCE: 0.7, CH_S: 1 };
-    // CZ 中も天井カウンタは進むため、天井到達時は CZ 成功扱い
-    if (newFlag || st.ceiling + 1 >= CEILING || rng() < base[role] * SETTING.czMult[si]) acts.push({ t: 'CZ_WIN' });
-  } else if (inBonus) {
-    const p: Partial<Record<Role, number>> = { CH_W: 0.25, CR: 0.33, CHANCE: 1, CH_S: 1 };
-    const hit = rng() < (p[role] ?? 1 / 80);
-    if (hit) {
-      if (st.bonusAfter === 'NORMAL' && !st.bonusAt) acts.push({ t: 'BONUS_AT' });
-      else acts.push({ t: 'ADD', n: pick(rng, [[10, 50], [20, 30], [30, 15], [50, 5]]) });
+  let goal = st.czGoal;
+  if (!goal && (mode === 'NORMAL' || mode === 'CHG')) { goal = pick(rng, SETTING.goal[si]); acts.push({ t: 'GOAL', n: goal }); }
+  const tenjo = st.ceiling + 1 >= CEILING;
+
+  if (freeze) { /* フリーズは上位AT直行のため他の抽選なし */ }
+  else if (mode === 'NORMAL') {
+    if (tenjo) acts.push({ t: 'AT_WIN', why: '天井' });
+    else {
+      const v = rng();
+      let r: Act | null = null;
+      if (role === 'CH_S') r = v < 0.08 ? { t: 'AT_WIN', why: '強チェリー' } : v < 0.28 ? { t: 'CZ', why: '強チェリー' } : { t: 'CHG' };
+      else if (role === 'CHANCE') r = v < 0.03 ? { t: 'AT_WIN', why: 'チャンス目' } : v < 0.03 + SETTING.czChance[si] ? { t: 'CZ', why: 'チャンス目' } : v < 0.6 ? { t: 'CHG' } : null;
+      else if (role === 'CH_W') r = v < SETTING.czWeak[si] ? { t: 'CZ', why: '弱チェリー' } : v < SETTING.czWeak[si] + SETTING.chgRare[si] ? { t: 'CHG' } : null;
+      else if (role === 'CR') r = v < SETTING.czCrystal[si] ? { t: 'CZ', why: 'クリスタル' } : v < SETTING.czCrystal[si] + SETTING.chgRare[si] + 0.1 ? { t: 'CHG' } : null;
+      if ((!r || r.t === 'CHG') && st.normG + 1 >= goal) r = { t: 'CZ', why: '規定ゲーム数' };
+      if (r) acts.push(r);
     }
-  } else if (mode === 'AT' || mode === 'LJ') {
-    if (role === 'CH_S') {
-      const v = rng();
-      if (v < SETTING.uatRate[si]) acts.push({ t: 'UAT' });
-      else if (v < SETTING.uatRate[si] + 0.3) acts.push({ t: 'OD' });
-      else acts.push({ t: 'ADD', n: pick(rng, [[30, 60], [50, 30], [100, 10]]) });
-    } else if (role === 'CHANCE') {
-      const v = rng();
-      if (v < SETTING.odChance[si]) acts.push({ t: 'OD' }); else if (v < 0.6) acts.push({ t: 'ADD', n: pick(rng, [[10, 50], [20, 35], [50, 15]]) });
-    } else if (role === 'CH_W') {
-      if (rng() < SETTING.addWeak[si]) acts.push({ t: 'ADD', n: pick(rng, [[10, 70], [20, 25], [50, 5]]) });
-    } else if (role === 'CR') {
-      if (rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[10, 60], [20, 30], [30, 10]]) });
-    } else if (isBell(role) && rng() < 1 / 256) acts.push({ t: 'ADD', n: 10 });
-    if (mode === 'LJ') acts.push({ t: 'LJ', ok: isRare(role) || newFlag || rng() < SETTING.ljRate[si] });
+  } else if (mode === 'CHG') {
+    if (tenjo) acts.push({ t: 'AT_WIN', why: '天井' });
+    else if (role === 'CH_S' && rng() < 0.5) acts.push({ t: 'CZ', why: '強チェリー' });
+    else {
+      const big = rng() < SETTING.chgBig[si];
+      const n = CHARGE_N[role] * (big ? 3 : 1);
+      acts.push({ t: 'CHARGE', n, big });
+      if (st.normG + 1 + n >= goal) acts.push({ t: 'CZ', why: '規定ゲーム数' });
+    }
+  } else if (mode === 'CZ') {
+    // CZ 中も天井カウンタは進むため、天井到達時は CZ 成功扱い
+    if (newFlag || tenjo || rng() < CZ_BASE[role] * SETTING.czMult[si]) acts.push({ t: 'CZ_WIN' });
+    else if (st.czLeft <= 1 && rng() < SETTING.epRate[si]) acts.push({ t: 'EP' });
+  } else if (inBonus) {
+    const p: Partial<Record<Role, number>> = { CH_W: 0.08, CR: 0.12, CHANCE: 0.4, CH_S: 1 };
+    if (rng() < (p[role] ?? 1 / 400)) {
+      if (st.bonusAfter === 'NORMAL' && !st.bonusAt) acts.push({ t: 'BONUS_AT' });
+      else if (st.bonusAfter !== 'NORMAL' && st.bonusAfter !== 'EP') acts.push({ t: 'ADD', n: pick(rng, [[20, 50], [30, 30], [50, 15], [100, 5]]) });
+    }
+  } else if (mode === 'AT') {
+    const v = rng();
+    if (role === 'CH_S') acts.push(v < 0.25 ? { t: 'OD' } : { t: 'BTL', why: '強チェリー' });
+    else if (role === 'CHANCE' && v < 0.6) acts.push({ t: 'BTL', why: 'チャンス目' });
+    else if (role === 'CR' && v < 0.35) acts.push({ t: 'BTL', why: 'クリスタル' });
+    else if (role === 'CH_W' && v < 0.25) acts.push({ t: 'BTL', why: '弱チェリー' });
+    else if ((st.atG + 1) % 40 === 0) acts.push({ t: 'BTL', why: 'ゲーム数' });
+    else if (role === 'CH_W' || role === 'CR' || role === 'CHANCE') acts.push({ t: 'ADD', n: pick(rng, [[10, 60], [20, 30], [30, 10]]) });
+    else if (isBell(role) && rng() < 1 / 200) acts.push({ t: 'ADD', n: 10 });
+  } else if (mode === 'BTL') {
+    if (st.btlLeft <= 1) {
+      const pts = st.btlPts + BTL_PTS[role];
+      const win = role === 'CH_S' || newFlag || rng() < Math.min(0.95, SETTING.btlBase[si] + pts * PTS_RATE);
+      const od = win && rng() < 0.15;
+      const n = win && !od ? pick(rng, [[30, 40], [50, 35], [100, 20], [200, 5]]) : 0;
+      acts.push({ t: 'BTL_RESULT', win, reward: od ? 'OD' : 'COIN', n });
+    }
   } else if (mode === 'OD') {
-    const n: Record<Role, number> = { NONE: 3, RP: 5, BELL_1: 5, BELL_2: 5, BELL_3: 5, BELL_CMN: 10, CH_W: 20, CR: 20, CHANCE: 30, CH_S: 50 };
-    acts.push({ t: 'ADD', n: n[role] });
-    if (role === 'CH_S' && rng() < 0.5) acts.push({ t: 'UAT' });
+    acts.push({ t: 'ADD', n: OD_ADD[role] });
+  } else if (mode === 'LJ') {
+    if (st.ljLeft <= 1) {
+      const pts = st.ljPts + BTL_PTS[role];
+      const base = SETTING.ljBase[si] + (st.ljBoost ? SETTING.ljBoost[si] : 0);
+      const win = role === 'CH_S' || newFlag || rng() < Math.min(0.95, base + pts * PTS_RATE);
+      acts.push({ t: 'LJ_RESULT', win, ultimate: win && rng() < 0.12 });
+    }
   } else if (mode === 'UAT') {
-    if (isBell(role) && rng() < 1 / 128) acts.push({ t: 'ADD', n: 10 });
-    else if (role === 'CH_W') acts.push({ t: 'ADD', n: 10 });
-    else if (role === 'CR') acts.push({ t: 'ADD', n: 10 });
-    else if (role === 'CHANCE') { acts.push({ t: 'ADD', n: 20 }); if (rng() < 0.2) acts.push({ t: 'OD' }); }
-    else if (role === 'CH_S') { acts.push({ t: 'ADD', n: 30 }); acts.push({ t: 'OD' }); }
-    if (st.uatGames <= 1) acts.push({ t: 'UAT_CONT', ok: rng() < SETTING.uatCont[si] });
+    if (role === 'CH_S') { acts.push({ t: 'ADD', n: 100 }); if (rng() < 0.5) acts.push({ t: 'OD' }); }
+    else if (role === 'CHANCE') { acts.push({ t: 'ADD', n: 50 }); if (rng() < 0.2) acts.push({ t: 'OD' }); }
+    else if (role === 'CR') acts.push({ t: 'ADD', n: 30 });
+    else if (role === 'CH_W') acts.push({ t: 'ADD', n: 20 });
+    else if (isBell(role) && rng() < 1 / 128) acts.push({ t: 'ADD', n: 20 });
   }
 
   const navi = inChain && PUSH_BELL[role] !== undefined ? PUSH_BELL[role]! : null;
@@ -171,11 +238,14 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
 }
 
 export type GameEvent =
-  | { t: 'CZ_START' } | { t: 'CZ_END'; win: boolean } | { t: 'AT_START'; games: number; why?: string }
-  | { t: 'ADD'; n: number } | { t: 'OD_START' } | { t: 'OD_END' } | { t: 'UAT_START' } | { t: 'UAT_SET'; set: number }
-  | { t: 'UAT_END' } | { t: 'LJ_START' } | { t: 'LJ_WIN' } | { t: 'AT_END'; got: number } | { t: 'BONUS_FLAG'; kind: 'BIG' | 'REG' }
-  | { t: 'BONUS_START'; kind: 'BIG' | 'REG' } | { t: 'BONUS_END'; kind: 'BIG' | 'REG'; at: boolean } | { t: 'FREEZE' }
-  | { t: 'LIMIT' };
+  | { t: 'CHG_START' } | { t: 'CHG_END' } | { t: 'CHARGE'; n: number; big: boolean }
+  | { t: 'CZ_START'; why: string } | { t: 'CZ_END'; win: boolean } | { t: 'EP_START' }
+  | { t: 'AT_START'; remain: number; why?: string } | { t: 'ADD'; n: number }
+  | { t: 'BTL_START'; why: string } | { t: 'BTL_END'; win: boolean; reward: BtlReward; n: number; wins: number } | { t: 'FB_RIGHT' }
+  | { t: 'OD_START' } | { t: 'OD_END' } | { t: 'LJ_START'; boost: boolean } | { t: 'LJ_END'; win: boolean; ultimate: boolean }
+  | { t: 'UAT_START'; remain: number } | { t: 'UAT_END' } | { t: 'AT_END'; got: number }
+  | { t: 'BONUS_FLAG'; kind: 'BIG' | 'REG' } | { t: 'BONUS_START'; kind: 'BIG' | 'REG' } | { t: 'BONUS_END'; kind: 'BIG' | 'REG'; at: boolean }
+  | { t: 'FREEZE' } | { t: 'LIMIT' };
 
 export interface SettleResult {
   stops: number[];
@@ -194,44 +264,62 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
   const ev = evaluate(stops);
   const s: MState = { ...st0 };
   const events: GameEvent[] = [];
-  const pay = ev.pay;
+  const pay = ev.pay + (d.mode === 'UAT' && ev.wins.includes('BL') ? UAT_BELL_BONUS : 0);
   s.games++; s.sinceHit++; s.replay = ev.replay; s.lastAdd = 0;
   s.flag = d.flag; s.flagAt = d.flagAt;
-  const inChain0 = CHAIN_MODES.includes(s.mode) || (s.bonusAfter !== 'NORMAL' && (s.mode === 'BIG' || s.mode === 'REG'));
-  if (inChain0) { s.chainNet += pay - d.bet; s.chainGot += pay; }
+  const inBonus0 = s.mode === 'BIG' || s.mode === 'REG';
+  if (CHAIN_MODES.includes(s.mode) || (inBonus0 && CHAIN_MODES.includes(s.bonusAfter))) { s.chainNet += pay - d.bet; s.chainGot += pay; }
+  if (CONSUME.includes(d.mode)) s.remain -= pay - d.bet;
   if (d.newFlag && d.flag) events.push({ t: 'BONUS_FLAG', kind: d.flag });
 
-  const addGames = (n: number) => { s.atGames += n; s.lastAdd += n; events.push({ t: 'ADD', n }); };
-  const startAT = (why?: string) => {
+  const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;
+  const adds = d.acts.reduce((x, a) => x + (a.t === 'ADD' ? a.n : 0), 0);
+  const addCoins = (n: number) => { if (n <= 0) return; s.remain += n; s.lastAdd += n; events.push({ t: 'ADD', n }); };
+  const resetChain = () => { s.chainNet = 0; s.chainGot = 0; s.wins = 0; s.fbRight = false; s.ljBoost = false; s.uatCount = 0; };
+  const startAT = (why: string) => {
     s.mode = 'AT';
-    const init = 25 + pick(rng, [[0, 40], [10, 30], [20, 20], [50, 8], [100, 2]]);
-    s.atGames = init; s.ceiling = 0; s.sinceHit = 0;
-    events.push({ t: 'AT_START', games: init, why });
-    if (rng() < 0.1) { s.odAfter = 'AT'; s.mode = 'OD'; s.odGames = OD_GAMES; events.push({ t: 'OD_START' }); }
+    s.remain = AT_BASE + pick(rng, [[0, 50], [20, 30], [50, 15], [100, 4], [200, 1]]);
+    s.atG = 0; s.ceiling = 0; s.sinceHit = 0; s.normG = 0; s.czGoal = 0;
+    events.push({ t: 'AT_START', remain: s.remain, why });
   };
-  const startUAT = () => {
-    s.mode = 'UAT'; s.uatGames = UAT_SET; s.uatSets = 1; s.sinceHit = 0; s.ceiling = 0;
-    events.push({ t: 'UAT_START' });
+  const startUAT = (extra: number) => {
+    s.mode = 'UAT';
+    s.remain = Math.max(0, s.remain) + UAT_BASE + extra + pick(rng, [[0, 60], [50, 30], [100, 8], [300, 2]]);
+    s.uatCount++; s.sinceHit = 0; s.ceiling = 0; s.normG = 0; s.czGoal = 0;
+    events.push({ t: 'UAT_START', remain: s.remain });
   };
+  const startLJ = () => { s.mode = 'LJ'; s.ljLeft = LJ_GAMES; s.ljPts = 0; s.remain = 0; events.push({ t: 'LJ_START', boost: s.ljBoost }); };
+  const startCZ = (why: string) => { s.mode = 'CZ'; s.czLeft = CZ_GAMES; s.normG = 0; s.czGoal = 0; events.push({ t: 'CZ_START', why }); };
+  const startOD = (after: Mode) => { s.mode = 'OD'; s.odLeft = OD_GAMES; s.odAfter = after; events.push({ t: 'OD_START' }); };
   const endChain = () => {
     events.push({ t: 'AT_END', got: s.chainGot });
-    s.mode = 'NORMAL'; s.atGames = 0; s.odGames = 0; s.uatGames = 0; s.uatSets = 0;
-    s.chainNet = 0; s.chainGot = 0; s.ceiling = 0; s.sinceHit = 0;
+    resetChain();
+    s.mode = 'NORMAL'; s.remain = 0; s.atG = 0; s.btlLeft = 0; s.odLeft = 0; s.ljLeft = 0;
+    s.ceiling = 0; s.sinceHit = 0; s.normG = 0; s.czGoal = 0;
   };
-  const has = (t: Act['t']) => d.acts.find(a => a.t === t);
-  const adds = d.acts.filter((a): a is { t: 'ADD'; n: number } => a.t === 'ADD').reduce((x, a) => x + a.n, 0);
+  /** AT の差枚が尽きたら: 権利があればファイナルジャッジ、なければ終了 */
+  const checkAtEnd = () => { if (s.mode === 'AT' && s.remain <= 0) { if (s.fbRight) startLJ(); else endChain(); } };
+
+  const goal = has('GOAL');
+  if (goal) s.czGoal = goal.n;
 
   if (has('FREEZE')) {
     events.push({ t: 'FREEZE' });
-    if (s.mode === 'NORMAL' || s.mode === 'CZ') { s.chainNet = 0; s.chainGot = 0; }
-    s.atGames = Math.max(s.atGames, 0) + 100;
-    startUAT();
+    if (!CHAIN_MODES.includes(s.mode)) { resetChain(); s.remain = 0; }
+    startUAT(200);
   } else switch (d.mode) {
-    case 'NORMAL': {
-      s.ceiling++;
-      const at = has('AT_WIN') as { t: 'AT_WIN'; why: string } | undefined;
-      if (at) { s.chainNet = 0; s.chainGot = 0; startAT(at.why); }
-      else if (has('CZ')) { s.mode = 'CZ'; s.czLeft = CZ_GAMES; events.push({ t: 'CZ_START' }); }
+    case 'NORMAL': case 'CHG': {
+      s.ceiling++; s.normG++;
+      if (d.mode === 'CHG') {
+        s.chgLeft--;
+        const ch = has('CHARGE');
+        if (ch) { s.normG += ch.n; events.push({ t: 'CHARGE', n: ch.n, big: ch.big }); }
+      }
+      const at = has('AT_WIN'), cz = has('CZ');
+      if (at) { resetChain(); startAT(at.why); }
+      else if (cz) startCZ(cz.why);
+      else if (has('CHG')) { s.mode = 'CHG'; s.chgLeft = CHG_GAMES; events.push({ t: 'CHG_START' }); }
+      else if (d.mode === 'CHG' && s.chgLeft <= 0) { s.mode = 'NORMAL'; events.push({ t: 'CHG_END' }); }
       break;
     }
     case 'CZ': {
@@ -239,68 +327,77 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
       if (has('CZ_WIN')) {
         events.push({ t: 'CZ_END', win: true });
         if (d.flag) { s.mode = 'NORMAL'; s.bonusAt = true; } // ボーナス+AT
-        else { s.chainNet = 0; s.chainGot = 0; startAT('DIVE ZONE'); }
-      } else if (s.czLeft <= 0) { s.mode = 'NORMAL'; events.push({ t: 'CZ_END', win: false }); }
+        else { resetChain(); startAT('デュオミッション'); }
+      } else if (s.czLeft <= 0) {
+        events.push({ t: 'CZ_END', win: false });
+        if (has('EP')) { s.mode = 'EP'; s.epLeft = EP_GAMES; events.push({ t: 'EP_START' }); }
+        else s.mode = 'NORMAL';
+      }
+      break;
+    }
+    case 'EP': {
+      s.epLeft--;
+      if (s.epLeft <= 0) { resetChain(); startAT('メモリーエピソード'); }
       break;
     }
     case 'BIG': case 'REG': {
       s.bonusPay += pay;
       if (has('BONUS_AT')) s.bonusAt = true;
-      if (adds) addGames(adds);
-      const cap = BONUS_CAP[d.mode];
-      if (s.bonusPay >= cap) {
-        const kind = d.mode;
+      addCoins(adds);
+      if (s.bonusPay >= BONUS_CAP[d.mode]) {
         const back = s.bonusAfter;
         const at = back === 'NORMAL' && s.bonusAt;
-        events.push({ t: 'BONUS_END', kind, at: back !== 'NORMAL' || at });
+        events.push({ t: 'BONUS_END', kind: d.mode, at: back !== 'NORMAL' || at });
         s.bonusPay = 0; s.bonusAt = false;
-        if (back === 'NORMAL') { if (at) startAT('ボーナス'); else s.mode = 'NORMAL'; }
-        else {
-          s.mode = back;
-          if (back === 'AT' && s.atGames <= 0) s.atGames = 1;
-        }
+        if (back === 'NORMAL') { if (at) { resetChain(); startAT('ボーナス'); } else s.mode = 'NORMAL'; }
+        else { s.mode = back; checkAtEnd(); if (s.mode === 'UAT' && s.remain <= 0) { s.ljBoost = true; startLJ(); } }
       }
       break;
     }
-    case 'AT': case 'LJ': {
-      if (d.mode === 'AT') s.atGames--;
-      if (adds) addGames(adds);
-      if (has('UAT')) { startUAT(); break; }
-      if (has('OD')) { s.mode = 'OD'; s.odGames = OD_GAMES; s.odAfter = 'AT'; events.push({ t: 'OD_START' }); break; }
-      if (d.mode === 'LJ') {
-        const lj = has('LJ') as { t: 'LJ'; ok: boolean };
-        if (lj.ok) { s.mode = 'AT'; addGames(30); events.push({ t: 'LJ_WIN' }); }
-        else if (d.flag) { s.mode = 'AT'; s.atGames = Math.max(s.atGames, 1); }
-        else if (s.atGames > 0) s.mode = 'AT';
-        else endChain();
-      } else if (s.atGames <= 0) { s.mode = 'LJ'; events.push({ t: 'LJ_START' }); }
+    case 'AT': {
+      s.atG++;
+      addCoins(adds);
+      const btl = has('BTL');
+      if (has('OD')) startOD('AT');
+      else if (btl) { s.mode = 'BTL'; s.btlLeft = BTL_GAMES; s.btlPts = 0; events.push({ t: 'BTL_START', why: btl.why }); }
+      else checkAtEnd();
+      break;
+    }
+    case 'BTL': {
+      s.atG++; s.btlLeft--; s.btlPts += BTL_PTS[d.role];
+      const r = has('BTL_RESULT');
+      if (s.btlLeft <= 0 && r) {
+        s.mode = 'AT';
+        if (r.win) {
+          s.wins = Math.min(MAX_WINS, s.wins + 1);
+          events.push({ t: 'BTL_END', win: true, reward: r.reward, n: r.n, wins: s.wins });
+          if (r.reward === 'COIN') addCoins(r.n);
+          if (s.wins >= MAX_WINS && !s.fbRight) { s.fbRight = true; events.push({ t: 'FB_RIGHT' }); }
+          if (r.reward === 'OD') startOD('AT');
+        } else events.push({ t: 'BTL_END', win: false, reward: 'COIN', n: 0, wins: s.wins });
+        checkAtEnd();
+      }
       break;
     }
     case 'OD': {
-      s.odGames--;
-      if (adds) addGames(adds);
-      if (has('UAT')) { s.odAfter = 'UAT'; }
-      if (s.odGames <= 0) {
-        events.push({ t: 'OD_END' });
-        if (s.odAfter === 'UAT') {
-          if (s.uatGames > 0) s.mode = 'UAT'; else startUAT();
-        } else s.mode = 'AT';
+      s.odLeft--;
+      addCoins(adds);
+      if (s.odLeft <= 0) { events.push({ t: 'OD_END' }); s.mode = s.odAfter; checkAtEnd(); }
+      break;
+    }
+    case 'LJ': {
+      s.ljLeft--; s.ljPts += BTL_PTS[d.role];
+      const r = has('LJ_RESULT');
+      if (s.ljLeft <= 0 && r) {
+        events.push({ t: 'LJ_END', win: r.win, ultimate: r.ultimate });
+        if (r.win) startUAT(r.ultimate ? 300 : 0); else endChain();
       }
       break;
     }
     case 'UAT': {
-      s.uatGames--;
-      if (adds) addGames(adds);
-      if (has('OD')) { s.mode = 'OD'; s.odGames = OD_GAMES; s.odAfter = 'UAT'; events.push({ t: 'OD_START' }); }
-      const cont = has('UAT_CONT') as { t: 'UAT_CONT'; ok: boolean } | undefined;
-      if (s.uatGames <= 0 && cont) {
-        if (cont.ok) { s.uatGames = UAT_SET; s.uatSets++; events.push({ t: 'UAT_SET', set: s.uatSets }); }
-        else {
-          events.push({ t: 'UAT_END' });
-          if (s.mode === 'OD') s.odAfter = 'AT'; else s.mode = 'AT';
-          if (s.atGames <= 0) s.atGames = 1;
-        }
-      }
+      addCoins(adds);
+      if (has('OD')) startOD('UAT');
+      else if (s.remain <= 0) { events.push({ t: 'UAT_END' }); s.ljBoost = true; startLJ(); }
       break;
     }
   }
@@ -311,20 +408,17 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
     const cur = s.mode;
     const flagAt = s.flagAt;
     s.flag = null; s.flagAt = false;
-    if (cur === 'NORMAL' || cur === 'CZ') {
+    if (NORMAL_FAMILY.includes(cur)) {
       s.bonusAfter = 'NORMAL';
       s.bonusAt = s.bonusAt || flagAt;
       s.sinceHit = 0;
-    } else {
-      s.bonusAfter = cur === 'LJ' ? 'AT' : cur;
-      if (cur === 'LJ' && s.atGames <= 0) s.atGames = 1;
-    }
+    } else s.bonusAfter = cur;
     s.mode = bonusWin; s.bonusPay = 0;
     events.push({ t: 'BONUS_START', kind: bonusWin });
   }
 
   // 有利区間の差枚上限
-  if (CHAIN_MODES.includes(s.mode) || ((s.mode === 'BIG' || s.mode === 'REG') && s.bonusAfter !== 'NORMAL')) {
+  if (CHAIN_MODES.includes(s.mode) || ((s.mode === 'BIG' || s.mode === 'REG') && CHAIN_MODES.includes(s.bonusAfter))) {
     if (s.chainNet >= CHAIN_LIMIT) { events.push({ t: 'LIMIT' }); s.flag = null; endChain(); }
   }
   return { stops, eval: ev, pay, state: s, events };
