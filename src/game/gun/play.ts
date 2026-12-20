@@ -1,5 +1,5 @@
 // IRON SIGHT（オリジナル機種）の遊技画面: レバー→サーバー抽選→目押し停止→サーバー確定→演出
-import { targetsFor, decideStop, type Press, type WinId, type Role } from '@core/index.ts';
+import { targetsFor, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
 import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
@@ -363,7 +363,7 @@ export class MachineScreen {
     if (this.phase !== 'spin' || !d || !this.reels.canStop(i) || this.presses.some(p => p.reel === i)) return;
     const press = this.reels.pressPos(i);
     const first = this.presses.length ? this.presses[0].reel : i;
-    const target = decideStop(i, press, this.stopped, targetsFor(d.role, d.flag, first));
+    const target = decideStop(i, press, this.stopped, targetsFor(d.role, d.flag, first), IRON_REELS, d.circles);
     this.stopped[i] = target;
     this.presses.push({ reel: i, pos: press });
     const n = this.presses.length;
@@ -411,7 +411,9 @@ export class MachineScreen {
     else if (w.includes('CH_CORNER') || w.includes('CH_CENTER')) sound.cherry();
     else if (w.includes('CR') || w.includes('CHANCE')) sound.chance();
     if (r.pay) setTimeout(() => sound.payout(r.pay), 150);
-    // サークル命中
+    // サークル命中（サーバーが実際の停止形から判定した結果）
+    const ce = r.events.find(e => e.t === 'CIRCLES') as { hits: number[]; sevens: number[] } | undefined;
+    if (this.circles && ce) this.circles = { ...this.circles, hits: ce.hits, sevens: ce.sevens };
     if (this.circles && (this.circles.hits.length || this.circles.sevens.length)) {
       this.circleShown = true; sound.hit(); this.lcd.flash('#ffe0a0', 140);
       if (this.circles.sevens.length) { this.reels.setFlash('rainbow', 1200); this.lcd.burst('#ffd23f'); this.lamp('rainbow', 1500); this.blinkCab(); sound.fanfare('small'); }

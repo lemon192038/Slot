@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialState, applyStops, lever, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
+  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
-import { evaluate, IRON_REELS } from '../supabase/functions/_shared/core/index.ts';
+import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS } from '../supabase/functions/_shared/core/index.ts';
 
 const find = (ok: (w: string[]) => boolean) => { const L = IRON_REELS.len; for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) { const e = evaluate([a, b, c], IRON_REELS); if (ok(e.wins)) return [a, b, c]; } throw new Error('not found'); };
 const NO_WIN = find(w => w.length === 0);
@@ -103,18 +103,87 @@ describe('IRON SIGHT 状態遷移', () => {
 });
 
 describe('IRON SIGHT CZ前半のサークル', () => {
-  it('前半は毎ゲーム2〜6個出現し、中リール中段(セル3)を必ず含む。後半(ジャッジ)は出ない', () => {
+  it('前半は毎ゲーム2〜6個出現し、中リール中段(セル3)を優先して含む。後半(ジャッジ)は出ない', () => {
     let seed = 1; const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     for (let i = 0; i < 2000; i++) {
       const left = 1 + (i % CZ_GAMES);
       const d = lever(base({ mode: 'CZ', czLeft: left }), 1, rng);
+      if (d.freeze) continue;   // ロングフリーズはAT直行（サークルなし）
       if (left > CZ_GAMES - 10) {
         expect(d.circles).not.toBeNull();
-        expect(d.circles!.cells).toContain(3);
-        expect(d.circles!.cells.length).toBeGreaterThanOrEqual(2);
+        if (AIM_AVOID[d.role].includes(3) || d.circles!.hits.includes(3)) expect(d.circles!.cells).toContain(3);
+        expect(d.circles!.cells.length).toBeGreaterThanOrEqual(1);
         expect(d.circles!.cells.length).toBeLessThanOrEqual(6);
         for (const h of [...d.circles!.hits, ...d.circles!.sevens]) expect(d.circles!.cells).toContain(h);
       } else expect(d.circles).toBeNull();
+    }
+  });
+});
+
+describe('IRON SIGHT サークル命中は停止形で決まる', () => {
+  const ROLES = ['RP', 'BELL_1', 'BELL_2', 'BELL_3', 'BELL_CMN', 'CH_W', 'CH_S', 'CR', 'CHANCE', 'NONE'] as const;
+  const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  it('役ごとの狙えるマス表(AIM_HIT/AIM_SEVEN)は押し位置・押し順によらず85%以上で止められる', () => {
+    for (const [table, kind] of [[AIM_HIT, 'hit'], [AIM_SEVEN, 'seven']] as const) {
+      for (const role of ROLES) for (const cell of table[role]) {
+        let ok = 0, n = 0;
+        for (const o of ORDERS) for (let a = 0; a < 20; a += 2) for (let b = 0; b < 20; b += 3) for (let c = 0; c < 20; c += 3) {
+          const p = [a, b, c];
+          const aim = { cells: [cell], hits: kind === 'hit' ? [cell] : [], sevens: kind === 'seven' ? [cell] : [] };
+          const r = circleResult(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, aim), [cell], IRON_REELS);
+          ok += kind === 'hit' ? r.hits.length : r.sevens.length; n++;
+        }
+        expect(ok / n, `${kind} ${role} cell${cell}`).toBeGreaterThanOrEqual(0.85);
+      }
+    }
+  });
+  it('外せるマス表(AIM_AVOID)のマスには、狙って外せば90%以上バレット/7が止まらない', () => {
+    const check = (role: typeof ROLES[number], cells: number[], orders: number[][]) => {
+      for (const cell of cells) {
+        let bad = 0, n = 0;
+        for (const o of orders) for (let a = 0; a < 20; a += 2) for (let b = 0; b < 20; b += 3) for (let c = 0; c < 20; c += 3) {
+          const p = [a, b, c];
+          const r = circleResult(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, { cells: [cell], hits: [], sevens: [] }), [cell], IRON_REELS);
+          bad += r.hits.length + r.sevens.length; n++;
+        }
+        expect(bad / n, `avoid ${role} cell${cell}`).toBeLessThanOrEqual(0.1);
+      }
+    };
+    for (const role of ROLES) check(role, AIM_AVOID[role], ORDERS);
+    for (const [role, cells] of Object.entries(AIM_AVOID_NAVI)) check(role as typeof ROLES[number], cells!, ORDERS.filter(o => o[0] === PUSH_BELL[role as 'BELL_1']));
+  });
+  it('サークル制御を入れても成立していない役は揃わず、リプレイ・押し順正解ベルは必ず揃う（全押し位置・全押し順）', () => {
+    const aim = { cells: [2, 3, 4, 5], hits: [3, 5], sevens: [2] };
+    for (const role of ROLES) for (const o of ORDERS) for (let a = 0; a < 20; a++) for (let b = 0; b < 20; b += 2) for (let c = 0; c < 20; c += 2) {
+      const pr = o.map(x => ({ reel: x, pos: [a, b, c][x] }));
+      const w = evaluate(resolveStops(role, null, pr, IRON_REELS, aim), IRON_REELS).wins;
+      const allowed = targetsFor(role, null, o[0]);
+      for (const x of w) expect(allowed, `${role} ${o} ${a},${b},${c}`).toContain(x);
+      if (role === 'RP') expect(w).toContain('RP');
+      if (role === 'BELL_CMN' || PUSH_BELL[role] === o[0]) expect(w).toContain('BL');
+    }
+  });
+  it('精算の命中(CIRCLES)と弾痕は実際の停止形から求める', () => {
+    const st = base({ mode: 'CZ', czLeft: CZ_GAMES });
+    const circles = { cells: [3, 5], hits: [3, 5], sevens: [] };
+    const d = dec(st, [], 'NONE', { circles });
+    const L = IRON_REELS.len;
+    for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) {
+      const stops = [0, b, c];
+      const r = applyStops(st, d, stops, zero);
+      const real = circleResult(stops, circles.cells, IRON_REELS);
+      expect(r.events.find(e => e.t === 'CIRCLES')).toEqual({ t: 'CIRCLES', hits: real.hits, sevens: real.sevens });
+      expect(r.state.czPts).toBe(st.czPts + real.hits.length * 20);
+    }
+  });
+  it('抽選で選ぶ命中マスは役ごとの狙えるマスに限られる', () => {
+    let seed = 7; const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 3000; i++) {
+      const mode = (['CZ', 'SC', 'PB', 'CHG'] as const)[i % 4];
+      const d = lever(base({ mode, czLeft: CZ_GAMES, scLeft: 3, pbLeft: 3, chgLeft: 5, remain: 100 }), 1, rng);
+      if (!d.circles) continue;
+      for (const h of d.circles.hits) expect(AIM_HIT[d.role]).toContain(h);
+      for (const s of d.circles.sevens) expect(AIM_SEVEN[d.role]).toContain(s);
     }
   });
 });

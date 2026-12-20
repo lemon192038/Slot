@@ -1,6 +1,7 @@
 // 機械割シミュレータ: node --experimental-strip-types scripts/sim.ts [games] [setting] [model=v2|v1|gun]
 // 理想的なプレイヤー（AT中はナビ通り、通常時の押し順はランダム、レア役・7は完全目押し）を想定。
-import { getModel, targetsFor, evaluate } from '../supabase/functions/_shared/core/index.ts';
+// IRON SIGHT のサークル出現ゲームだけは実際の停止制御（押し位置ランダム）で命中を判定する。
+import { getModel, targetsFor, evaluate, resolveStops } from '../supabase/functions/_shared/core/index.ts';
 import { applyStops as v2Apply } from '../supabase/functions/_shared/core/machine.ts';
 import { applyStops as v1Apply } from '../supabase/functions/_shared/core/v1.ts';
 import { applyStops as gunApply } from '../supabase/functions/_shared/core/gun.ts';
@@ -30,7 +31,12 @@ for (const setting of only) {
     inC += d.bet;
     const first = d.navi ?? Math.floor(Math.random() * 3);
     const t = targetsFor(d.role, d.flag, first)[0];
-    const stops = byKey.get(t ?? '') ?? byKey.get('')!;
+    let stops = byKey.get(t ?? '') ?? byKey.get('')!;
+    // サークルがあるゲームは命中が停止形で決まるため、実際の制御でランダム押し（押し順はナビ優先）させる
+    if (d.circles) {
+      const order = [first, ...[0, 1, 2].filter(x => x !== first).sort(() => Math.random() - 0.5)];
+      stops = resolveStops(d.role, d.flag, order.map(r => ({ reel: r, pos: Math.floor(Math.random() * L) })), RS, d.circles);
+    }
     const r = apply(st, d, stops, Math.random, setting);
     out += r.pay;
     if (d.mode === 'AT') { atNet += r.pay - d.bet; atG++; }

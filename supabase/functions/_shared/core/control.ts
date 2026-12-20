@@ -43,7 +43,7 @@ function scoreOf(wins: WinId[], targets: WinId[]): number {
  * 1リール分の停止位置を決定する。
  * stopped: 既に停止したリールの停止位置（未停止は null）
  */
-export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[], set: ReelSet = ASTRAL_REELS): number {
+export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[], set: ReelSet = ASTRAL_REELS, aim: CircleAim | null = null): number {
   const mod = set.mod;
   let bestStop = mod(press), bestScore = -Infinity;
   for (let s = 0; s <= MAX_SLIP; s++) {
@@ -51,9 +51,42 @@ export function decideStop(reel: number, press: number, stopped: (number | null)
     const st = stopped.slice();
     st[reel] = pos;
     const sc = bestReachable(st, targets, set);
-    if (sc > bestScore) { bestScore = sc; bestStop = pos; }
+    // 役の制御を最優先し、同点の中でサークル狙い（命中マスにバレット/7、それ以外のサークルには止めない）を選ぶ
+    // 比較キー: ①役の保証（最悪ケース） ②サークル狙い ③目押しで取れる余地（最良ケース）
+    const ai = aim ? aimScore(reel, pos, aim, set) : 0;
+    const key = aim ? Math.floor((sc + 1) / 1000) * 1e6 + ai * 1e3 + (sc - Math.floor((sc + 1) / 1000) * 1000) : sc;
+    if (key > bestScore) { bestScore = key; bestStop = pos; }
   }
   return bestStop;
+}
+
+/** サークル（リール窓の上・中段 6マス: cell = リール*2 + 段）。hits=バレット、sevens=7/BAR を止めたいマス */
+export interface CircleAim { cells: number[]; hits: number[]; sevens: number[] }
+const SEVEN_SYMS = new Set<string>(['W7', 'G7', 'P7', 'BA', 'R7']);
+export const isSevenSym = (s: string) => SEVEN_SYMS.has(s);
+
+function aimScore(reel: number, pos: number, aim: CircleAim, set: ReelSet): number {
+  let sc = 0;
+  for (const c of aim.cells) {
+    if (Math.floor(c / 2) !== reel) continue;
+    const sym = set.windows[reel][pos][c % 2];
+    // 7（勝利確定級）の誤停止は特に避ける
+    if (aim.sevens.includes(c)) sc += isSevenSym(sym) ? 10 : 0;
+    else if (aim.hits.includes(c)) sc += sym === 'BT' ? 10 : isSevenSym(sym) ? -30 : 0;
+    else if (isSevenSym(sym)) sc -= 30;
+    else if (sym === 'BT') sc -= 10;
+  }
+  return sc;
+}
+
+/** 実際の停止位置からサークルの命中（バレット/7停止マス）を求める */
+export function circleResult(stops: number[], cells: number[], set: ReelSet): { hits: number[]; sevens: number[] } {
+  const hits: number[] = [], sevens: number[] = [];
+  for (const c of cells) {
+    const sym = set.windows[Math.floor(c / 2)][stops[Math.floor(c / 2)]][c % 2];
+    if (isSevenSym(sym)) sevens.push(c); else if (sym === 'BT') hits.push(c);
+  }
+  return { hits, sevens };
 }
 
 /** 残りリールの到達可能スコア。残り1リールなら最悪ケース（どこを押されても制御できるか）を重視 */
@@ -123,11 +156,11 @@ function bestReachableAny(st: (number | null)[], targets: WinId[], set: ReelSet)
 export interface Press { reel: number; pos: number }
 
 /** 押下順・押下位置から3リールの停止位置を求める */
-export function resolveStops(role: Role, flag: Flag, presses: Press[], set: ReelSet = ASTRAL_REELS): number[] {
+export function resolveStops(role: Role, flag: Flag, presses: Press[], set: ReelSet = ASTRAL_REELS, aim: CircleAim | null = null): number[] {
   const stopped: (number | null)[] = [null, null, null];
   const firstReel = presses.length ? presses[0].reel : null;
   const targets = targetsFor(role, flag, firstReel);
-  for (const p of presses) stopped[p.reel] = decideStop(p.reel, set.mod(Math.floor(p.pos)), stopped, targets, set);
+  for (const p of presses) stopped[p.reel] = decideStop(p.reel, set.mod(Math.floor(p.pos)), stopped, targets, set, aim);
   return stopped as number[];
 }
 
