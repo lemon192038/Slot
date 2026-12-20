@@ -8,13 +8,13 @@ export type Flag = 'BIG' | 'REG' | null;
 export const PUSH_BELL: Partial<Record<Role, number>> = { BELL_1: 0, BELL_2: 1, BELL_3: 2 };
 
 /** 優先順位付きの狙う役（先頭が最優先）。ここに無い役は揃えてはいけない。 */
-export function targetsFor(role: Role, flag: Flag, firstReel: number | null): WinId[] {
+export function targetsFor(role: Role, flag: Flag, firstReel: number | null, orderOk?: boolean): WinId[] {
   const t: WinId[] = [];
   switch (role) {
     case 'RP': t.push('RP'); break;
     case 'BELL_CMN': t.push('BL'); break;
     case 'BELL_1': case 'BELL_2': case 'BELL_3':
-      if (firstReel === null || firstReel === PUSH_BELL[role]) t.push('BL');
+      if (orderOk ?? (firstReel === null || firstReel === PUSH_BELL[role])) t.push('BL');
       break;
     case 'CH_W': t.push('CH_CORNER'); break;
     case 'CH_S': t.push('CH_CENTER'); break;
@@ -24,6 +24,16 @@ export function targetsFor(role: Role, flag: Flag, firstReel: number | null): Wi
   }
   if (flag) t.push(flag);
   return t;
+}
+
+/**
+ * 押し順ナビ（変則押し含む6通り）: order が与えられた押し順ベルは、押した順がナビの先頭から一致している間だけベルを狙う。
+ * order が null なら従来どおり第1停止リールのみで判定。
+ */
+export function targetsAt(role: Role, flag: Flag, pressed: number[], order: number[] | null = null): WinId[] {
+  const first = pressed.length ? pressed[0] : null;
+  const ok = order && PUSH_BELL[role] !== undefined ? pressed.every((r, k) => r === order[k]) : undefined;
+  return targetsFor(role, flag, first, ok);
 }
 
 type Win3 = [Sym, Sym, Sym];
@@ -53,38 +63,52 @@ export function decideStop(reel: number, press: number, stopped: (number | null)
     const sc = bestReachable(st, targets, set);
     // 役の制御を最優先し、同点の中でサークル狙い（命中マスにバレット/7、それ以外のサークルには止めない）を選ぶ
     // 比較キー: ①役の保証（最悪ケース） ②サークル狙い ③目押しで取れる余地（最良ケース）
-    const ai = aim ? aimScore(reel, pos, aim, set) : 0;
+    const ai = aim ? aimScore(reel, pos, aim, set, s) : 0;
     const key = aim ? Math.floor((sc + 1) / 1000) * 1e6 + ai * 1e3 + (sc - Math.floor((sc + 1) / 1000) * 1000) : sc;
     if (key > bestScore) { bestScore = key; bestStop = pos; }
   }
   return bestStop;
 }
 
-/** サークル（リール窓の上・中段 6マス: cell = リール*2 + 段）。hits=バレット、sevens=7/BAR を止めたいマス */
-export interface CircleAim { cells: number[]; hits: number[]; sevens: number[] }
+/**
+ * サークル（リール窓の上・中段 6マス: cell = リール*2 + 段）。hits=バレット、sevens=7/BAR を止めてよいマス（抽選で許可）。
+ * 許可されたマスへは押し位置から tol コマ以内の滑りでしか引き込まない（目押しが必要）。許可外のサークルには止めない。
+ * sym: 色目押しナビの指定図柄（sevens マスはこの図柄のときだけ成功）。g7: 左リール上段の緑7（1確目）を出す/出さない。
+ */
+export interface CircleAim { cells: number[]; hits: number[]; sevens: number[]; tol?: number; sym?: string; g7?: boolean; pre?: [number, string][] }
 const SEVEN_SYMS = new Set<string>(['W7', 'G7', 'P7', 'BA', 'R7']);
 export const isSevenSym = (s: string) => SEVEN_SYMS.has(s);
 
-function aimScore(reel: number, pos: number, aim: CircleAim, set: ReelSet): number {
+const sevenOk = (sym: string, want?: string) => (want ? sym === want : isSevenSym(sym));
+
+function aimScore(reel: number, pos: number, aim: CircleAim, set: ReelSet, slip: number): number {
   let sc = 0;
+  const reach = slip <= (aim.tol ?? MAX_SLIP);   // 目押しの許容範囲内なら引き込む
   for (const c of aim.cells) {
     if (Math.floor(c / 2) !== reel) continue;
     const sym = set.windows[reel][pos][c % 2];
     // 7（勝利確定級）の誤停止は特に避ける
-    if (aim.sevens.includes(c)) sc += isSevenSym(sym) ? 10 : 0;
-    else if (aim.hits.includes(c)) sc += sym === 'BT' ? 10 : isSevenSym(sym) ? -30 : 0;
+    if (aim.sevens.includes(c)) sc += sevenOk(sym, aim.sym) ? (reach ? 10 : 0) : isSevenSym(sym) ? -30 : 0;
+    else if (aim.hits.includes(c)) sc += sym === 'BT' ? (reach ? 10 : 0) : isSevenSym(sym) ? -30 : 0;
     else if (isSevenSym(sym)) sc -= 30;
     else if (sym === 'BT') sc -= 10;
+  }
+  // 表示しない補助目標（色目押しナビで上段ベルを揃えるための左リール上段ベルなど）
+  for (const [c, want] of aim.pre ?? []) if (Math.floor(c / 2) === reel && set.windows[reel][pos][c % 2] === want) sc += 5;
+  // 左リール上段の緑7: 命中のチャンスがあるゲームだけ（目押しで）止まる＝1確目
+  if (reel === 0 && aim.g7 !== undefined) {
+    const top = set.windows[0][pos][0] === 'G7';
+    if (aim.g7 ? top && reach : top) sc += aim.g7 ? 5 : -5;
   }
   return sc;
 }
 
 /** 実際の停止位置からサークルの命中（バレット/7停止マス）を求める */
-export function circleResult(stops: number[], cells: number[], set: ReelSet): { hits: number[]; sevens: number[] } {
+export function circleResult(stops: number[], cells: number[], set: ReelSet, want?: string): { hits: number[]; sevens: number[] } {
   const hits: number[] = [], sevens: number[] = [];
   for (const c of cells) {
     const sym = set.windows[Math.floor(c / 2)][stops[Math.floor(c / 2)]][c % 2];
-    if (isSevenSym(sym)) sevens.push(c); else if (sym === 'BT') hits.push(c);
+    if (sevenOk(sym, want)) sevens.push(c); else if (sym === 'BT') hits.push(c);
   }
   return { hits, sevens };
 }
@@ -156,11 +180,13 @@ function bestReachableAny(st: (number | null)[], targets: WinId[], set: ReelSet)
 export interface Press { reel: number; pos: number }
 
 /** 押下順・押下位置から3リールの停止位置を求める */
-export function resolveStops(role: Role, flag: Flag, presses: Press[], set: ReelSet = ASTRAL_REELS, aim: CircleAim | null = null): number[] {
+export function resolveStops(role: Role, flag: Flag, presses: Press[], set: ReelSet = ASTRAL_REELS, aim: CircleAim | null = null, order: number[] | null = null): number[] {
   const stopped: (number | null)[] = [null, null, null];
-  const firstReel = presses.length ? presses[0].reel : null;
-  const targets = targetsFor(role, flag, firstReel);
-  for (const p of presses) stopped[p.reel] = decideStop(p.reel, set.mod(Math.floor(p.pos)), stopped, targets, set, aim);
+  const pressed: number[] = [];
+  for (const p of presses) {
+    pressed.push(p.reel);
+    stopped[p.reel] = decideStop(p.reel, set.mod(Math.floor(p.pos)), stopped, targetsAt(role, flag, pressed, order), set, aim);
+  }
   return stopped as number[];
 }
 

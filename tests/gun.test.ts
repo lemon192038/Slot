@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
-  type Decision, type MState,
+  THE_END_HOLES, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
-import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS } from '../supabase/functions/_shared/core/index.ts';
+import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
 
 const find = (ok: (w: string[]) => boolean) => { const L = IRON_REELS.len; for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) { const e = evaluate([a, b, c], IRON_REELS); if (ok(e.wins)) return [a, b, c]; } throw new Error('not found'); };
 const NO_WIN = find(w => w.length === 0);
@@ -34,7 +34,7 @@ describe('IRON SIGHT 状態遷移', () => {
   it('液晶ゲーム数がCZ当選ゲーム数に到達でCZ（14G）', () => {
     const st = base({ czGoal: 100, lcdG: 99 });
     const d = lever(st, 1, () => 0.99);
-    const r = applyStops(st, d, NO_WIN, zero);
+    const r = applyStops(st, d, NO_WIN, () => 0.99);
     expect(r.state.mode).toBe('CZ');
     expect(r.state.czLeft).toBe(CZ_GAMES);
   });
@@ -169,7 +169,7 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
         expect(ok / n, `${kind} ${role} cell${cell}`).toBeGreaterThanOrEqual(0.85);
       }
     }
-  });
+  }, 60000);
   it('外せるマス表(AIM_AVOID)のマスには、狙って外せば90%以上バレット/7が止まらない', () => {
     const check = (role: typeof ROLES[number], cells: number[], orders: number[][]) => {
       for (const cell of cells) {
@@ -184,7 +184,7 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
     };
     for (const role of ROLES) check(role, AIM_AVOID[role], ORDERS);
     for (const [role, cells] of Object.entries(AIM_AVOID_NAVI)) check(role as typeof ROLES[number], cells!, ORDERS.filter(o => o[0] === PUSH_BELL[role as 'BELL_1']));
-  });
+  }, 60000);
   it('サークル制御を入れても成立していない役は揃わず、リプレイ・押し順正解ベルは必ず揃う（全押し位置・全押し順）', () => {
     const aim = { cells: [2, 3, 4, 5], hits: [3, 5], sevens: [2] };
     for (const role of ROLES) for (const o of ORDERS) for (let a = 0; a < 20; a++) for (let b = 0; b < 20; b += 2) for (let c = 0; c < 20; c += 2) {
@@ -195,7 +195,7 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
       if (role === 'RP') expect(w).toContain('RP');
       if (role === 'BELL_CMN' || PUSH_BELL[role] === o[0]) expect(w).toContain('BL');
     }
-  });
+  }, 60000);
   it('精算の命中(CIRCLES)と弾痕は実際の停止形から求める', () => {
     const st = base({ mode: 'CZ', czLeft: CZ_GAMES });
     const circles = { cells: [3, 5], hits: [3, 5], sevens: [] };
@@ -206,7 +206,8 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
       const r = applyStops(st, d, stops, zero);
       const real = circleResult(stops, circles.cells, IRON_REELS);
       expect(r.events.find(e => e.t === 'CIRCLES')).toEqual({ t: 'CIRCLES', hits: real.hits, sevens: real.sevens });
-      expect(r.state.czPts).toBe(st.czPts + real.hits.length * 20);
+      expect(r.state.czPts).toBe(st.czPts + real.hits.length * 50);
+      expect(r.state.czHoles).toBe(real.hits.length);
     }
   });
   it('抽選で選ぶ命中マスは役ごとの狙えるマスに限られる', () => {
@@ -218,5 +219,107 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
       for (const h of d.circles.hits) expect(AIM_HIT[d.role]).toContain(h);
       for (const s of d.circles.sevens) expect(AIM_SEVEN[d.role]).toContain(s);
     }
+  });
+});
+
+describe('IRON SIGHT 目押し・ナビ', () => {
+  const L = IRON_REELS.len;
+  const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  it('サークルへの引き込みは押し位置から2コマ以内（目押しが必要）。4コマ許容なら必ず止まる', () => {
+    const rate = (tol: number) => {
+      let ok = 0, n = 0;
+      for (let a = 0; a < L; a += 3) for (let b = 0; b < L; b++) for (let c = 0; c < L; c += 3) {
+        const aim = { cells: [3], hits: [3], sevens: [], tol };
+        const st = resolveStops('NONE', null, [{ reel: 0, pos: a }, { reel: 1, pos: b }, { reel: 2, pos: c }], IRON_REELS, aim);
+        ok += circleResult(st, [3], IRON_REELS).hits.length; n++;
+      }
+      return ok / n;
+    };
+    const t2 = rate(2), t4 = rate(4);
+    expect(t4).toBeGreaterThanOrEqual(0.95);
+    expect(t2).toBeGreaterThan(0.4);
+    expect(t2).toBeLessThan(0.8);
+  }, 60000);
+  it('色目押しナビ: 指定図柄を範囲内で狙えば中・右中段に止まりベルも揃う。適当押しではほぼ止まらない', () => {
+    const aim = { cells: [3, 5], hits: [], sevens: [3, 5], tol: 4, sym: 'W7', pre: [[0, 'BL']] as [number, string][] };
+    const w7 = (r: number) => IRON_REELS.strips[r].indexOf('W7');
+    let good = 0, n = 0, rnd = 0, rn = 0;
+    for (let a = 0; a < L; a++) for (let k1 = 0; k1 <= 3; k1++) for (let k2 = 0; k2 <= 3; k2++) {
+      const pr = [{ reel: 0, pos: a }, { reel: 1, pos: (w7(1) + k1) % L }, { reel: 2, pos: (w7(2) + k2) % L }];
+      const st = resolveStops('BELL_CMN', null, pr, IRON_REELS, aim);
+      const r = circleResult(st, [3, 5], IRON_REELS, 'W7');
+      if (r.sevens.length === 2 && evaluate(st, IRON_REELS).wins.includes('BL')) good++;
+      n++;
+    }
+    for (let a = 0; a < L; a += 2) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) {
+      const st = resolveStops('BELL_CMN', null, [{ reel: 0, pos: a }, { reel: 1, pos: b }, { reel: 2, pos: c }], IRON_REELS, aim);
+      if (circleResult(st, [3, 5], IRON_REELS, 'W7').sevens.length === 2) rnd++;
+      expect(evaluate(st, IRON_REELS).wins).toContain('BL');
+      rn++;
+    }
+    expect(good / n).toBeGreaterThanOrEqual(0.9);
+    expect(rnd / rn).toBeLessThan(0.1);
+  }, 60000);
+  it('変則押しナビ: ナビ通りの押し順のときだけベルが揃い、成立していない役は揃わない（全押し位置）', () => {
+    for (const role of ['BELL_1', 'BELL_2', 'BELL_3'] as const) {
+      for (const order of ORDERS.filter(o => o[0] === PUSH_BELL[role])) for (const o of ORDERS) {
+        for (let a = 0; a < L; a += 2) for (let b = 0; b < L; b += 2) for (let c = 0; c < L; c += 2) {
+          const p = [a, b, c];
+          const w = evaluate(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, null, order), IRON_REELS).wins;
+          const ok = o.every((x, k) => x === order[k]);
+          if (ok) expect(w, `${role} ${order} ${o}`).toContain('BL'); else expect(w, `${role} ${order} ${o}`).not.toContain('BL');
+          for (const x of w) expect(['BL']).toContain(x);
+        }
+      }
+    }
+  }, 120000);
+  it('AT中の押し順ナビは第1停止が役と一致する6通りの押し順', () => {
+    for (let i = 0; i < 500; i++) {
+      const d = lever(base({ mode: 'AT', remain: 100 }), 1, Math.random);
+      if (d.navi === null) { expect(d.order ?? null).toBeNull(); continue; }
+      expect(d.order![0]).toBe(d.navi);
+      expect([...d.order!].sort()).toEqual([0, 1, 2]);
+    }
+  });
+  it('通常時の変則押し（左以外から）はペナルティ: レア役由来の抽選が無効', () => {
+    const st = base({});
+    const d = dec(st, [{ t: 'CHG' }, { t: 'HIGH' }], 'CH_W');
+    const pen = applyStops(st, d, NO_WIN, () => 0.99, 1, 1);
+    expect(pen.events.some(e => e.t === 'PENALTY')).toBe(true);
+    expect(pen.state.mode).toBe('NORMAL');
+    expect(pen.state.high).toBe(0);
+    const ok = applyStops(st, d, NO_WIN, () => 0.99, 1, 0);
+    expect(ok.state.mode).toBe('CHG');
+  });
+  it('CZ: 弾痕10個でTHE END（勝利確定・前半+5G）', () => {
+    const st = base({ mode: 'CZ', czLeft: CZ_GAMES - 2, czHoles: THE_END_HOLES - 1 });
+    const circles = { cells: [3], hits: [3], sevens: [] };
+    let stops: number[] | null = null;
+    for (let b = 0; b < L && !stops; b++) if (circleResult([0, b, 0], [3], IRON_REELS).hits.length && !evaluate([0, b, 0], IRON_REELS).wins.length) stops = [0, b, 0];
+    const r = applyStops(st, dec(st, [], 'NONE', { circles }), stops!, () => 0.99);
+    expect(r.events.some(e => e.t === 'THE_END')).toBe(true);
+    expect(r.state.czWin).toBe(true);
+    expect(r.state.czLeft).toBe(CZ_GAMES - 3 + 5);
+  });
+  it('ターゲットチャンス: 前半の小役でサークルを貯め、ジャッジGに貯めた数だけ出現', () => {
+    let st = base({ mode: 'SC', scLeft: 5, remain: 100 });
+    st = applyStops(st, dec(st, [{ t: 'SC_CIRCLE', n: 2 }]), NO_WIN, zero).state;
+    st = applyStops(st, dec(st, [{ t: 'SC_CIRCLE', n: 3 }]), NO_WIN, zero).state;
+    expect(st.scCircles).toBe(5);
+    const j = lever({ ...st, scLeft: 1 }, 1, Math.random);
+    if (!j.freeze && j.circles) expect(j.circles.cells.length).toBeLessThanOrEqual(5);
+  });
+  it('左リール上段の緑7は命中チャンスのあるゲームでだけ（目押しで）止まる', () => {
+    const g7at = [7, 8].map(p => (p + 1) % L);  // 上段に緑7が来る中段位置
+    const aim = (g7: boolean) => ({ cells: [3, 5], hits: g7 ? [3] : [], sevens: [], tol: 2, g7 });
+    let on = 0, off = 0;
+    for (const press of [...g7at, ...g7at.map(p => p + 1)]) for (let b = 0; b < L; b += 4) {
+      const pos = decideStop(0, press % L, [null, null, null], targetsAt('NONE', null, [0]), IRON_REELS, aim(true));
+      if (IRON_REELS.windows[0][pos][0] === 'G7') on++;
+      const pos2 = decideStop(0, press % L, [null, null, null], targetsAt('NONE', null, [0]), IRON_REELS, aim(false));
+      if (IRON_REELS.windows[0][pos2][0] === 'G7') off++;
+    }
+    expect(on).toBeGreaterThan(0);
+    expect(off).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 // IRON SIGHT（オリジナル機種）の遊技画面: レバー→サーバー抽選→目押し停止→サーバー確定→演出
-import { targetsFor, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
-import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
+import { targetsAt, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
+import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
@@ -293,8 +293,11 @@ export class MachineScreen {
       this.reels.start([0, 70, 140]);
       sound.reelStart();
       this.phase = 'spin';
-      if (d.navi !== null) this.lcd.naviOrder = [d.navi, ...[0, 1, 2].filter(x => x !== d.navi)];
-      if (d.circles?.sevens.length) this.lcd.aimText = '7を狙え!';
+      if (d.navi !== null) this.lcd.naviOrder = d.order ?? [d.navi, ...[0, 1, 2].filter(x => x !== d.navi)];
+      // 色目押しナビ（レアベル）／サークル出現時の狙え表示（命中するかは目押し次第）
+      if (d.circles?.sym) { this.lcd.aimText = `中・右に${CNAVI_SYMS[d.circles.sym] ?? '7'}を狙え!`; this.lamp('rainbow', 1500); sound.cutin(); }
+      else if (d.circles?.sevens.length) this.lcd.aimText = '7を狙え!';
+      else if (d.circles) this.lcd.aimText = 'サークルにバレットを狙え!';
       setTimeout(() => this.setStopLamps(), 260);
     };
     if (d.freeze && !resumed) {
@@ -362,14 +365,20 @@ export class MachineScreen {
     const d = this.d;
     if (this.phase !== 'spin' || !d || !this.reels.canStop(i) || this.presses.some(p => p.reel === i)) return;
     const press = this.reels.pressPos(i);
-    const first = this.presses.length ? this.presses[0].reel : i;
-    const target = decideStop(i, press, this.stopped, targetsFor(d.role, d.flag, first), IRON_REELS, d.circles);
+    const pressed = [...this.presses.map(p => p.reel), i];
+    const target = decideStop(i, press, this.stopped, targetsAt(d.role, d.flag, pressed, d.order ?? null), IRON_REELS, d.circles);
     this.stopped[i] = target;
     this.presses.push({ reel: i, pos: press });
     const n = this.presses.length;
     this.reels.stop(i, target, () => {
       const special = n === 3 && (d.role === 'CH_S' || d.tier === 'STRONG') && Math.random() < 0.5;
       special ? sound.stopSpecial() : sound.stop(i);
+      // 1確目: サークル出現時に左リール上段へ緑7（命中のチャンスがあるゲームだけ止まる）
+      if (i === 0 && d.circles?.g7 && IRON_REELS.windows[0][target][0] === 'G7') {
+        this.lcd.neon('1確!!', '#3aff9a', 1200, '緑7停止'); this.lamp('green', 1200); sound.stopSpecial();
+      }
+      // 通常時は左第1停止（変則押しはペナルティ）
+      if (n === 1 && i !== 0 && ['NORMAL', 'CHG'].includes(d.mode)) this.lcd.message('変則押しペナルティ!', '#ff3b1f', 1600);
       if (n === 3) void this.settle();
     });
     this.setStopLamps();
@@ -510,6 +519,10 @@ export class MachineScreen {
         case 'END_SCREEN': if (e.kind !== 'default') { L.message(`終了画面: ${END_SCREEN_TEXT[e.kind] ?? e.kind}`, '#ffe0a0', 2600); await sleep(1500); } break;
         case 'TROPHY': this.showTrophy(e.color); break;
         case 'PULLBACK': await this.darkness(800); L.burst(); this.lamp('rainbow', 2600); this.blinkCab(); L.title('引き戻し!!', 'IRON RUSH 再突入!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
+        case 'PENALTY': L.message('ペナルティ: 左から押してください', '#ff3b1f', 2000); break;
+        case 'HOLES': L.message(`弾痕 ${e.n}/${THE_END_HOLES}`, '#3ad8ff', 1000); break;
+        case 'SC_STOCK': L.neon('STOCK', '#ffd23f', 1300, `ターゲットチャンス ストック ${e.n}`); sound.add(); await sleep(900); break;
+        case 'SC_CIRCLES': L.message(`サークル獲得 ×${e.n}`, '#3aff9a', 900); break;
         case 'GOAL': case 'CHARGE': case 'ADD': case 'FREEZE': break;
       }
     }
@@ -698,13 +711,13 @@ const TEMPLATE = (label: string) => `
   <div class="custom"><div class="box"><h3>カスタム</h3><div class="rows"></div><p class="note">見た目と告知だけの設定です。抽選結果は変わりません。</p><button class="close">閉じる</button></div></div>
   <div class="help">
     <h3>遊び方（IRON SIGHT）</h3>
-    <p>レバー（Space / Enter）で3枚掛け＆抽選。ストップ（1・2・3 / ←↓→）で停止。通常時は左リールから。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビに従ってください。</p>
+    <p>レバー（Space / Enter）で3枚掛け＆抽選。ストップ（1・2・3 / ←↓→）で停止。通常時は必ず左リールから（変則押しはペナルティでレア役の抽選が無効）。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビ（①②③、変則押しあり）に従ってください。</p>
     <p>リール配列（20コマ）: ベル・リプレイは5コマ間隔で必ず停止。左リールに緑7の2連、中・右リールにはバレットが5コマ毎。役: ベル揃い9枚／スイカ揃い5枚／チェリー2枚（中段=強）／リプレイ・リプレイ・バレット＝チャンス目1枚。</p>
-    <p><b>ターゲットサークル</b>: リール上・中段6マスに出現。サークル内にバレット図柄が停止すると命中、7図柄なら大チャンス。サークルの出現と命中はレバーオン時にサーバーで抽選しています。右のライフルはタップで演出用ギミックが動きます。</p>
+    <p><b>ターゲットサークル</b>: リール上・中段6マスに出現。サークル内にバレット図柄を<b>目押し</b>で止めると命中、7・BARなら大チャンス。どのマスに止められるかはレバーオン時に抽選され、狙った図柄がサークルの3コマ上〜サークル内に見えたときに押せば引き込みます（ビタ押し不要）。サークル出現時に左リール上段へ緑7を狙い、止まれば1確目（命中チャンス）。<b>色目押しナビ</b>（特化ゾーン・上位AT中のレアベル）は中・右リール中段に指定の7/BARを狙うと大量上乗せ。右のライフルはタップで演出用ギミックが動きます。</p>
     <h3>ゲームフロー</h3>
     <p><b>通常時</b>: 液晶ゲーム数モード（通常A〜D・天国）のチャンスゾーン到達でCZ。強チェリー、弾丸カウンター（斜めベル7個）でもCZ抽選。レア役で「ガンチャージ」（液晶G数加算）。</p>
-    <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現（中リール中段は必ず出る）。サークル内にバレットで弾痕＋1、7・BARなら勝利確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
-    <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
+    <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現。サークル内にバレットで弾痕＋1（1個あたり期待度約10%）、7・BAR停止か弾痕10個で「LAST SHOT」（勝利確定・前半＋5G、ターゲットチャンスのストック抽選）。リプレイ時は中リール上段にボーナス図柄が止まるため、そこにサークルが出れば確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
+    <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。1〜4G目の小役でサークルを貯め、最終Gに貯めた数だけサークルが出現。サークル内にバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚、7なら特化ゾーン）。勝利時は基本100枚（〜300枚）上乗せ。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
     <p><b>上位CZ ファントムバトル</b>(約50%): 勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
     <p>天井: AT間1200G / CZ間499G（液晶800G）/ リセット・初回上位CZ失敗後256G。AT終了後50Gは引き戻し区間。</p>
     <p class="close">タップで閉じる</p>

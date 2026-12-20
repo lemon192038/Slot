@@ -2,12 +2,14 @@
 // 通常(液晶ゲーム数モード A〜D・天国／弾丸カウンター／ガンチャージ) → CZ スクワッドバトル(14G 約55%) or 荒野の一騎討ち(40G)
 // → AT IRON RUSH(純増約3.6枚, 150枚+α) → ターゲットチャンス(5G 約50%, 3勝で上位CZ権利) / 特化ゾーン
 // → 上位CZ ファントムバトル(約50%) → ハイパーナイトレイド or ブレイドエンド → 上位AT IRON RUSH ∞(純増約7.2枚) → 差枚消化でファントムバトルへ
-// ターゲットサークル（リール上・中段6マス）の出現位置と命中はレバーオン時にサーバーで抽選する。
+// ターゲットサークル（リール上・中段6マス）の出現位置と「止めてよいマス」はレバーオン時に抽選し、実際に止まるかは目押し（許容2コマ）で決まる。
 import { drawRole, isBell, TABLES, fill, RARES, type Role } from './roles.ts';
 
 // 本機の通常時テーブル（押し順ベルをやや抑えたベース: 約31G/50枚）
 const NORMAL_TABLE = fill([['RP', 8978], ['BELL_1', 5450], ['BELL_2', 5450], ['BELL_3', 5450], ['BELL_CMN', 1638], ...RARES]);
 import { PUSH_BELL, resolveStops, circleResult, type Flag, type Press } from './control.ts';
+export const AIM_TOL = 3;        // サークルへの引き込みは押し位置から3コマ以内（目押しが必要・ビタ押し不要）
+export const CNAVI_TOL = 4;      // 色目押しナビは通常の目押し範囲（4コマ）
 import { evaluate, IRON_REELS, type EvalResult } from './reels.ts';
 export const REELS = IRON_REELS;
 
@@ -38,7 +40,7 @@ export const LAC_GAMES = 5;
 export const PB_GAMES = 5;
 export const PULLBACK_GAMES = 50;
 export const AT_BASE = 150;
-export const UAT_BASE = 300;
+export const UAT_BASE = 200;
 export const UAT_BELL_BONUS = 6;  // 上位AT中のベルは15枚
 export const BULLET_MAX = 7;
 export const SP_GAMES: Record<SpKind, number> = { NB: 10, UNB: 10, WP: 5, SA: 1, BE: 1 };
@@ -46,7 +48,9 @@ export const SP_GAMES: Record<SpKind, number> = { NB: 10, UNB: 10, WP: 5, SA: 1,
 export const LCD_ZONES: Record<LcdMode, number[]> = { A: [100, 250, 500], B: [100, 350, 650], C: [100, 250, 350, 500], D: [100, 250, 350], H: [100] };
 export const LCD_CEILS: Record<LcdMode, number> = { A: 800, B: 800, C: 650, D: 350, H: 100 };
 
-export interface Circles { cells: number[]; hits: number[]; sevens: number[]; red?: boolean }
+export interface Circles { cells: number[]; hits: number[]; sevens: number[]; red?: boolean; tol?: number; sym?: string; g7?: boolean; pre?: [number, string][] }
+/** 色目押しナビの指定図柄 */
+export const CNAVI_SYMS: Record<string, string> = { W7: '白7', G7: '緑7', BA: 'BAR' };
 
 export interface MState {
   mode: Mode;
@@ -61,12 +65,12 @@ export interface MState {
   shortCeil: boolean;   // CZ天井短縮（リセット・初回上位CZ失敗後）
   pbFailed: boolean;    // 上位CZ失敗済み（救済は初回のみ）
   chgLeft: number;
-  czLeft: number; czPts: number; czEnd: boolean; czWin: boolean;
+  czLeft: number; czPts: number; czEnd: boolean; czWin: boolean; czHoles: number; scStock: number;
   epLeft: number;
   remain: number;
   atG: number; scAt: number; scFirst: boolean; atHigh: number;
   wins: number; setWins: number; pbRight: boolean;
-  scLeft: number; scPts: number; scFromLac: boolean;
+  scLeft: number; scPts: number; scFromLac: boolean; scCircles: number;
   lacLeft: number;
   spKind: SpKind; spLeft: number; spAfter: 'AT' | 'UAT' | 'UATNEW'; spGot: number;
   pbLeft: number; pbPts: number; ultima: boolean;
@@ -78,9 +82,9 @@ export interface MState {
 
 export const initialState = (): MState => ({
   mode: 'NORMAL', games: 0, sinceHit: 0, czReal: 0, lcdMode: 'A', lcdG: 0, czGoal: 0, high: 0, bullets: 0,
-  shortCeil: true, pbFailed: false, chgLeft: 0, czLeft: 0, czPts: 0, czEnd: false, czWin: false, epLeft: 0,
+  shortCeil: true, pbFailed: false, chgLeft: 0, czLeft: 0, czPts: 0, czEnd: false, czWin: false, czHoles: 0, scStock: 0, epLeft: 0,
   remain: 0, atG: 0, scAt: 0, scFirst: true, atHigh: 0, wins: 0, setWins: 0, pbRight: false,
-  scLeft: 0, scPts: 0, scFromLac: false, lacLeft: 0, spKind: 'NB', spLeft: 0, spAfter: 'AT', spGot: 0,
+  scLeft: 0, scPts: 0, scFromLac: false, scCircles: 0, lacLeft: 0, spKind: 'NB', spLeft: 0, spAfter: 'AT', spGot: 0,
   pbLeft: 0, pbPts: 0, ultima: false, uatCount: 0, setStock: 0, ura: false, sets: 0,
   pullback: 0, keepWins: 0, chainGot: 0, chainNet: 0, replay: false, lastAdd: 0,
 });
@@ -95,25 +99,31 @@ export const GSET = {
     [['A', 37], ['B', 31], ['C', 16], ['D', 11], ['H', 5]],
     [['A', 34], ['B', 31], ['C', 17], ['D', 13], ['H', 5]],
   ] as [LcdMode, number][][],
-  zoneP: [0.21, 0.22, 0.215, 0.23, 0.225, 0.25],         // 各チャンスゾーンでの当選率
+  zoneP: [0.28, 0.29, 0.285, 0.30, 0.295, 0.33],         // 各チャンスゾーンでの当選率
   direct: [1 / 18091.8, 1 / 14000, 1 / 12000, 1 / 9000, 1 / 7000, 1 / 5000], // AT直撃（特殊モード相当）
   strongChance: [0.155, 0.165, 0.175, 0.185, 0.195, 0.205], // チャンス目のうち強チャンス目の割合（強B相当の設定差）
-  czBase: [0.275, 0.275, 0.275, 0.275, 0.28, 0.28],        // スクワッドバトル基本勝率（+弾痕）
+  czBase: [0.17, 0.165, 0.18, 0.17, 0.205, 0.20],
+  czHit: [0.10, 0.04],                                   // CZ前半: サークルの「止めてよい」抽選（1個目/2個目以降）        // スクワッドバトル基本勝率（+弾痕）
   czRev: [0.016, 0.055, 0.027, 0.10, 0.039, 0.12],   // 逆転抽選
   theEnd: [1 / 20177.5, 1 / 17000, 1 / 15000, 1 / 12000, 1 / 11000, 1 / 9000], // 確定CZ（ラストショット）
-  epRate: [0.14, 0.15, 0.15, 0.17, 0.17, 0.20],        // CZ失敗時の一騎討ち突入率
-  scBase: [0.295, 0.295, 0.30, 0.305, 0.31, 0.315],        // ターゲットチャンス基本勝率（+ポイント）
-  cont: [0.060, 0.065, 0.066, 0.077, 0.085, 0.090],    // AT終了時のセット継続
+  epRate: [0.10, 0.11, 0.11, 0.12, 0.12, 0.14],        // CZ失敗時の一騎討ち突入率
+  scBase: [0.27, 0.27, 0.275, 0.28, 0.285, 0.29],        // ターゲットチャンス: サークル着地なしでの勝率
+  scHit: [0.10, 0.10, 0.105, 0.11, 0.115, 0.12],         // ターゲットチャンス: サークルあたりの「止めてよい」抽選
+  cont: [0.060, 0.065, 0.066, 0.077, 0.100, 0.090],    // AT終了時のセット継続
   ura: [0.02, 0.02, 0.025, 0.03, 0.03, 0.035],           // 裏継続モード移行（AT初当たり時）
-  pbBase: [0.27, 0.27, 0.275, 0.28, 0.28, 0.28],        // ファントムバトル基本勝率（+ポイント）
+  pbBase: [0.17, 0.17, 0.175, 0.18, 0.18, 0.18],        // ファントムバトル基本勝率（+ポイント）
   blade: [0.050, 0.052, 0.054, 0.059, 0.070, 0.085],   // 上位CZ勝利時のブレイドエンド選択率
-  pullback: [1 / 1100, 1 / 1050, 1 / 1000, 1 / 950, 1 / 900, 1 / 800], // 引き戻し（毎ゲーム全役）
+  pullback: [1 / 2500, 1 / 2400, 1 / 2300, 1 / 2200, 1 / 2100, 1 / 2000], // 引き戻し（毎ゲーム全役）
 };
 
 const PTS: Record<Role, number> = { NONE: 0, RP: 4, BELL_1: 8, BELL_2: 8, BELL_3: 8, BELL_CMN: 14, CH_W: 25, CR: 25, CHANCE: 35, CH_S: 100 };
 const CHARGE_N: Record<Role, number> = { NONE: 2, RP: 3, BELL_1: 5, BELL_2: 5, BELL_3: 5, BELL_CMN: 10, CH_W: 15, CR: 15, CHANCE: 30, CH_S: 50 };
 const CZ_RATE = 0.00185;   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇（毎G出現のサークル込みで成功率約55%に調整）
-const CZ_SEVEN_P = 0.0015;   // CZ前半: サークル内ボーナス図柄（勝利確定）   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇
+const CZ_SEVEN_P = 0.0015;
+const CZ_RP_SEVEN = 0.06;   // CZ前半: リプレイ時に中リール上段へサークル（ボーナス図柄停止）
+const HOLE_PTS = 50;        // 弾痕1個のポイント（期待度 約+10%）
+export const THE_END_HOLES = 10;
+const SC_SEVEN_P = 0.012;   // ターゲットチャンスのジャッジ: サークルあたりの7許可   // CZ前半: サークル内ボーナス図柄（勝利確定）   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇
 const BTL_RATE = 0.003;  // ターゲットチャンス／ファントムバトル
 
 export type Tier = 'STRONG' | 'PREMIUM' | null;
@@ -124,7 +134,7 @@ export type Act =
   | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind }
   | { t: 'ADD'; n: number; kind?: 'BREAK' | 'BIG'; per?: number; sv?: number } | { t: 'AT_HIGH' } | { t: 'SP'; kind: SpKind }
   | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
-  | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' };
+  | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' } | { t: 'SC_CIRCLE'; n: number };
 
 export interface Decision {
   role: Role;
@@ -136,6 +146,7 @@ export interface Decision {
   bet: number;
   mode: Mode;
   navi: number | null;
+  order?: number[] | null;   // 押し順ナビ（変則押し含む）
   aim: Flag;
   circles: Circles | null;
   acts: Act[];
@@ -193,9 +204,10 @@ function placeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: num
   // 左上段のプレミアムマスは6個そろったときだけ
   if (cells.includes(0) && cells.length < 6) {
     const drop = (a: number[]) => a.filter(c => c !== 0);
-    return { cells: drop(cells), hits: drop(hitCells), sevens: drop(sevCells), red };
+    const h = drop(hitCells), sv = drop(sevCells);
+    return { cells: drop(cells), hits: h, sevens: sv, red, tol: AIM_TOL, g7: h.length + sv.length > 0 };
   }
-  return { cells, hits: hitCells, sevens: sevCells, red };
+  return { cells, hits: hitCells, sevens: sevCells, red, tol: AIM_TOL, g7: hitCells.length + sevCells.length > 0 };
 }
 function makeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: number, sevens = 0, red = false): Circles {
   return placeCircles(rng, role, chain, n, hits, sevens, red);
@@ -204,12 +216,16 @@ function makeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: numb
 function czCircles(rng: Rng, n: number, role: Role, tier: Tier): Circles {
   const bonus = role === 'CH_S' || tier === 'STRONG' ? 0.5 : weakRare(role, tier) ? 0.25 : 0;
   let hits = 0, sevens = 0;
+  // リプレイ成立時は中リール上段にボーナス図柄が止まる配列。そこにサークルが出ればTHE END確定
+  if (role === 'RP' && rng() < CZ_RP_SEVEN) sevens++;
   for (let k = 0; k < n; k++) {
     if (rng() < CZ_SEVEN_P + (role === 'CH_S' ? 0.05 : 0)) sevens++;        // ボーナス図柄停止＝勝利確定
-    else if (rng() < (k === 0 ? 0.25 : 0.12) + bonus) hits++;
+    else if (rng() < (k === 0 ? GSET.czHit[0] : GSET.czHit[1]) + bonus) hits++;
   }
   return placeCircles(rng, role, false, n, hits, sevens, n >= 4, 3);
 }
+/** 色目押しナビ: 中・右リール中段（セル3・5）に指定図柄 */
+const colorNavi = (sym: string): Circles => ({ cells: [3, 5], hits: [], sevens: [3, 5], red: true, tol: CNAVI_TOL, sym, pre: [[0, 'BL']] });
 const weakRare = (r: Role, tier: Tier) => r === 'CH_W' || r === 'CR' || (r === 'CHANCE' && tier !== 'STRONG');
 const strongRare = (r: Role, tier: Tier) => r === 'CH_S' || (r === 'CHANCE' && tier === 'STRONG');
 
@@ -225,7 +241,11 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   const si = Math.min(5, Math.max(0, setting - 1));
   const mode = st.mode;
   const inChain = CHAIN_MODES.includes(mode);
-  const role = drawRole(inChain ? TABLES.AT : NORMAL_TABLE, rng());
+  let role = drawRole(inChain ? TABLES.AT : NORMAL_TABLE, rng());
+  // 特化ゾーン・上位AT中のレアベル（約1/46）: 色目押しナビ。中・右リール中段に指定図柄を目押しで止めると大量上乗せ
+  const cnaviZone = (mode === 'SP' && ['NB', 'UNB', 'WP'].includes(st.spKind)) || mode === 'UAT';
+  const cnavi = cnaviZone && rng() < (mode === 'UAT' ? 1 / 160 : 1 / 46) ? pick(rng, [['W7', 50], ['G7', 30], ['BA', 20]]) : null;
+  if (cnavi) role = 'BELL_CMN';
   let tier: Tier = null;
   if (role === 'CHANCE' && rng() < GSET.strongChance[si]) tier = 'STRONG';
   const acts: Act[] = [];
@@ -244,7 +264,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   else if (mode === 'NORMAL') {
     let r: Act | null = null;
     if (st.pullback > 0) {
-      const p = st.pullback <= 1 && (weak || strong) ? 1 : role === 'BELL_CMN' ? 1 / 120 : strong ? 0.25 : weak ? 0.02 : GSET.pullback[si];
+      const p = st.pullback <= 1 && (weak || strong) ? 1 : role === 'BELL_CMN' ? 1 / 300 : strong ? 0.25 : weak ? 0.01 : GSET.pullback[si];
       if (rng() < p) r = { t: 'PULLBACK' };
     }
     if (!r && st.sinceHit + 1 >= AT_CEIL) r = { t: 'AT_WIN', why: '天井' };
@@ -273,7 +293,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     else {
       const n0 = Math.floor(rng() * 4); // サークル数 0..3（チャージ中はG数加算サークル）
       const hits = n0 ? Math.floor(rng() * (n0 + 1) * 0.6) : 0;
-      const seven = n0 && rng() < 0.012 ? 1 : 0;
+      const seven = n0 && rng() < 0.006 ? 1 : 0;
       if (n0) circles = makeCircles(rng, role, false, n0 + 1, hits, seven);
       if (circles?.sevens.length) acts.push({ t: 'AT_WIN', why: 'ガンチャージ7' });
       const n = CHARGE_N[role] + hits * 20;   // CZ判定用の予定値。実加算は停止形の命中数で決まる
@@ -289,7 +309,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       if (circles.sevens.length) acts.push({ t: 'THE_END' });
     }
     if (st.czLeft <= 1) {
-      const pts = st.czPts + PTS[role] + (circles ? circles.hits.length * 20 : 0);
+      const pts = st.czPts + PTS[role];
       let win = st.czWin || acts.some(a => a.t === 'THE_END') || rng() < Math.min(0.95, GSET.czBase[si] + pts * CZ_RATE);
       let rev = false;
       if (!win && rng() < GSET.czRev[si]) { win = true; rev = true; }
@@ -303,28 +323,38 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     else if (st.atG + 1 >= st.scAt) acts.push({ t: 'SC', why: 'ゲーム数' });
     else {
       if (weak && st.atHigh <= 0 && rng() < 0.402) acts.push({ t: 'AT_HIGH' });
-      if ((weak && rng() < 0.4) || strong) acts.push({ t: 'ADD', n: pick(rng, [[20, 55], [30, 30], [50, 12], [100, 3]]) });
+      if (strong && rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[20, 55], [30, 30], [50, 12], [100, 3]]) });
       else if (rng() < 1 / 2000) acts.push({ t: 'ADD', n: pick(rng, [[200, 70], [300, 25], [500, 5]]), kind: 'BREAK' });
       else if (isBell(role) && rng() < 1 / 400) acts.push({ t: 'ADD', n: 20 });
     }
-  } else if (mode === 'SC' || mode === 'PB') {
-    const left = mode === 'SC' ? st.scLeft : st.pbLeft;
+  } else if (mode === 'SC') {
+    if (st.scLeft > 1) {
+      // 前半: 小役でサークルを獲得（レア役は複数）
+      const n = strong ? 3 : weak ? 2 : role === 'BELL_CMN' ? 1 : isBell(role) ? (rng() < 0.5 ? 1 : 0) : role === 'RP' && rng() < 0.3 ? 1 : 0;
+      if (n) acts.push({ t: 'SC_CIRCLE', n });
+    } else {
+      // ジャッジG: 貯めたサークルが出現。止めてよいマスにバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚）
+      const n = Math.max(1, Math.min(6, st.scCircles));
+      let hits = 0, sevens = 0;
+      for (let k = 0; k < n; k++) { if (rng() < SC_SEVEN_P) sevens++; else if (rng() < GSET.scHit[si]) hits++; }
+      circles = makeCircles(rng, role, true, n, hits, sevens, n >= 4);
+      const u = strong ? 0 : rng(), b = GSET.scBase[si];
+      acts.push({
+        t: 'SC_RESULT', win: u < b, u, b,
+        reward: pick<'COIN' | SpKind>(rng, [['COIN', 93], ['NB', 6], ['WP', 1]]),
+        rs: pick<SpKind>(rng, [['NB', 55], ['WP', 35], ['UNB', 10]]),
+        n: pick(rng, [[100, 85], [150, 10], [200, 4], [300, 1]]),
+      });
+    }
+  } else if (mode === 'PB') {
     if (rng() < 0.45) {
       const n = 1 + Math.floor(rng() * 6);
-      circles = makeCircles(rng, role, true, n, Math.floor(rng() * Math.min(3, n + 1)), rng() < 0.03 ? 1 : 0);
+      circles = makeCircles(rng, role, true, n, rng() < 0.3 ? 1 : 0, rng() < 0.015 ? 1 : 0);
     }
-    if (left <= 1) {
-      // ジャッジG: 勝敗は全停止後に実際のサークル着地で確定する（applyStops）。
-      // ここでは乱数 u と基本勝率 b を決めておき、win は「着地なしでも勝ち」の下限（演出用）。
-      const pts0 = (mode === 'SC' ? st.scPts : st.pbPts) + PTS[role];
+    if (st.pbLeft <= 1) {
+      const pts0 = st.pbPts + PTS[role];
       const u = strong ? 0 : rng();
-      if (mode === 'SC') {
-        const b = GSET.scBase[si];
-        const reward = pick<'COIN' | SpKind>(rng, [['COIN', 88], ['NB', 10], ['WP', 2]]);
-        const rs = pick<SpKind>(rng, [['NB', 60], ['WP', 40]]);
-        const n = pick(rng, [[20, 45], [30, 30], [50, 17], [100, 8]]);
-        acts.push({ t: 'SC_RESULT', win: u < Math.min(0.95, b + pts0 * BTL_RATE), reward, n, u, b, rs });
-      } else {
+      {
         const b = GSET.pbBase[si] + (st.ultima ? 0.3 : 0);
         const kind: SpKind = (st.ultima && rng() < 0.08) || rng() < GSET.blade[si] ? 'BE' : 'UNB';
         acts.push({ t: 'PB_RESULT', win: u < Math.min(0.95, b + pts0 * BTL_RATE), kind, u, b });
@@ -339,27 +369,35 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       let n = 2200 + pick(rng, [[0, 50], [100, 30], [300, 20]]);
       while (rng() < 0.5) n += 1100;
       acts.push({ t: 'ADD', n, kind: 'BIG' });
+    } else if (cnavi) {
+      circles = colorNavi(cnavi);
+      const base = k === 'NB' ? 20 : k === 'UNB' ? 50 : 30, sv = k === 'NB' ? 50 : k === 'UNB' ? 150 : 100;
+      acts.push({ t: 'ADD', n: base, sv });
     } else {
       const red = k === 'WP';
       const n = red ? 4 : 2 + Math.floor(rng() * 3);
-      const hits = Math.floor(rng() * (red ? 3 : 2) + (strong ? 1 : 0));
-      const seven = rng() < (red ? 0.06 : 0.03) ? 1 : 0;
+      const hits = (rng() < (red ? 0.6 : 0.35) ? 1 : 0) + (strong ? 1 : 0);
+      const seven = rng() < (red ? 0.03 : 0.015) ? 1 : 0;
       circles = makeCircles(rng, role, true, n, hits, seven, red);
       const per = k === 'NB' ? 20 : k === 'UNB' ? 35 : 50;
       const sv = k === 'WP' ? 200 : k === 'UNB' ? 300 : 100;
-      const base = k === 'NB' ? 3 : k === 'UNB' ? 6 : 25;
+      const base = k === 'NB' ? 2 : k === 'UNB' ? 5 : 20;
       // 命中分（バレット×per、7×sv）は停止形から精算する
       acts.push({ t: 'ADD', n: base + (weak ? per : strong ? per * 3 : 0), per, sv });
     }
   } else if (mode === 'UAT') {
-    if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
+    if (cnavi) { circles = colorNavi(cnavi); acts.push({ t: 'ADD', n: 100, sv: 25 }); }
+    else if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
     else if (strong && rng() < 0.8) acts.push({ t: 'ADD', n: pick(rng, [[100, 40], [200, 35], [300, 17], [500, 8]]) });
     else if (weak && rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[100, 65], [150, 22], [200, 13]]) });
     else if (isBell(role) && rng() < 1 / 250) acts.push({ t: 'ADD', n: 100 });
   }
 
   const navi = inChain && PUSH_BELL[role] !== undefined ? PUSH_BELL[role]! : null;
-  return { role, tier, flag: null, newFlag: false, flagAt: false, freeze: freeze || atFreeze, bet: st.replay ? 0 : BET, mode, navi, aim: null, circles, acts };
+  // 押し順ナビは変則押しを含む6通り（第1停止は役で決まり、第2・第3停止も指定）
+  const rest = [0, 1, 2].filter(x => x !== navi);
+  const order = navi === null ? null : [navi, ...(rng() < 0.5 ? rest : rest.reverse())];
+  return { role, tier, flag: null, newFlag: false, flagAt: false, freeze: freeze || atFreeze, bet: st.replay ? 0 : BET, mode, navi, order, aim: null, circles, acts };
 }
 
 export type GameEvent =
@@ -371,12 +409,13 @@ export type GameEvent =
   | { t: 'PB_START'; ultima: boolean } | { t: 'PB_END'; win: boolean; kind: SpKind }
   | { t: 'UAT_START'; remain: number; ultima: boolean } | { t: 'CONT'; why: string } | { t: 'STOCK' }
   | { t: 'AT_END'; got: number } | { t: 'PULLBACK' } | { t: 'FREEZE' } | { t: 'GOAL'; lcd: LcdMode }
+  | { t: 'HOLES'; n: number } | { t: 'SC_STOCK'; n: number } | { t: 'SC_CIRCLES'; n: number } | { t: 'PENALTY' }
   | { t: 'TROPHY'; color: 'bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow' } | { t: 'END_SCREEN'; kind: string };
 
 export interface SettleResult { stops: number[]; eval: EvalResult; pay: number; state: MState; events: GameEvent[] }
 
 export function settle(st0: MState, d: Decision, presses: Press[], rng: Rng, setting = 1): SettleResult {
-  return applyStops(st0, d, resolveStops(d.role, d.flag, presses, IRON_REELS, d.circles), rng, setting);
+  return applyStops(st0, d, resolveStops(d.role, d.flag, presses, IRON_REELS, d.circles, d.order ?? null), rng, setting, presses.length ? presses[0].reel : null);
 }
 
 // 設定示唆: AT終了画面とトロフィー（[示唆, 最低設定, 重み]）
@@ -387,17 +426,24 @@ const END_SCREENS: [string, number, number][] = [
 const TROPHIES: ['bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow', number][] = [['bronze', 2], ['silver', 3], ['gold', 4], ['bolt', 5], ['rainbow', 6]];
 
 /** ターゲットチャンスのジャッジ: 実際の着地を含むポイントで勝敗、7着地なら特化ゾーン */
-function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, pts: number, sev: boolean) {
+function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, landed: number, sev: boolean) {
   if (r.u === undefined) return r;
-  const win = r.win || r.u < Math.min(0.95, (r.b ?? 0) + pts * BTL_RATE);
+  const win = r.win || landed > 0;
   const reward: 'COIN' | SpKind = !win ? 'COIN' : sev && r.rs ? r.rs : r.reward;
   return { ...r, win, reward, n: win && reward === 'COIN' ? r.n : 0 };
 }
 
-export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, setting = 1): SettleResult {
+/** 通常時の変則押し（第1停止が左以外）で無効になる抽選（規定ゲーム数・天井・直撃は対象外） */
+const PENALTY_WHY = ['レア役', '強チェリー', '弾丸MAX', '強チャンス目'];
+const penalized = (a: Act) => ['HIGH', 'BULLET', 'CHG', 'CHARGE'].includes(a.t) || ((a.t === 'CZ' || a.t === 'AT_WIN') && PENALTY_WHY.includes(a.why));
+
+export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng, setting = 1, first: number | null = null): SettleResult {
+  const pen = (d0.mode === 'NORMAL' || d0.mode === 'CHG') && first !== null && first !== 0 && !d0.freeze;
+  const d: Decision = pen ? { ...d0, acts: d0.acts.filter(a => !penalized(a)) } : d0;
+  const penEv: GameEvent[] = pen ? [{ t: 'PENALTY' }] : [];
   const ev = evaluate(stops, IRON_REELS);
   const s: MState = { ...st0 };
-  const events: GameEvent[] = [];
+  const events: GameEvent[] = [...penEv];
   const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;
   const pay = ev.pay + (d.mode === 'UAT' && ev.wins.includes('BL') ? UAT_BELL_BONUS : 0);
   s.games++; s.replay = ev.replay; s.lastAdd = 0;
@@ -406,7 +452,7 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
 
   const si = Math.min(5, Math.max(0, setting - 1));
   // サークルの命中は実際の停止形で決まる（抽選はサークルの配置と停止制御で命中数を実現する）
-  const circ = d.circles ? circleResult(stops, d.circles.cells, IRON_REELS) : { hits: [] as number[], sevens: [] as number[] };
+  const circ = d.circles ? circleResult(stops, d.circles.cells, IRON_REELS, d.circles.sym) : { hits: [] as number[], sevens: [] as number[] };
   if (d.circles) events.push({ t: 'CIRCLES', hits: circ.hits, sevens: circ.sevens });
   const addCoins = (n: number, kind?: 'BREAK' | 'BIG') => {
     if (n <= 0) return;
@@ -415,8 +461,8 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
   const newGoal = () => { const g = drawGoal(rng, si); s.lcdMode = g.lcd; s.czGoal = g.goal; s.lcdG = 0; };
   const startAT = (why: string, fresh: boolean) => {
     s.mode = 'AT';
-    s.remain = Math.max(0, s.remain) + AT_BASE + pick(rng, [[0, 60], [20, 25], [50, 12], [100, 3]]);
-    s.atG = 0; s.scFirst = fresh || s.scFirst; s.scAt = pick(rng, s.scFirst ? [[40, 30], [60, 35], [80, 35]] : [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
+    s.remain = Math.max(0, s.remain) + AT_BASE + pick(rng, [[0, 70], [20, 20], [50, 8], [100, 2]]);
+    s.atG = 0; s.scFirst = fresh || s.scFirst; s.scAt = s.scStock > 0 ? 3 : pick(rng, s.scFirst ? [[40, 30], [60, 35], [80, 35]] : [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
     s.atHigh = rng() < 0.25 ? 20 : 0; s.setWins = 0; s.sets++;
     if (fresh) {
       s.sinceHit = 0; s.czReal = 0; s.lcdG = 0; s.czGoal = 0; s.pullback = 0; s.high = 0; s.shortCeil = false;
@@ -428,7 +474,7 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
   const resetChain = (keep = 0) => {
     s.chainGot = 0; s.chainNet = 0; s.wins = keep; s.pbRight = keep >= 3; s.ultima = false; s.uatCount = 0; s.setStock = 0; s.sets = 0; s.remain = 0;
   };
-  const startSC = (why: string, fromLac = false) => { s.mode = 'SC'; s.scLeft = SC_GAMES; s.scPts = 0; s.scFromLac = fromLac; events.push({ t: 'SC_START', why }); };
+  const startSC = (why: string, fromLac = false) => { s.mode = 'SC'; s.scLeft = SC_GAMES; s.scPts = 0; s.scCircles = 0; s.scFromLac = fromLac; events.push({ t: 'SC_START', why }); };
   const startSP = (kind: SpKind, after: MState['spAfter']) => { s.mode = 'SP'; s.spKind = kind; s.spLeft = SP_GAMES[kind]; s.spAfter = after; s.spGot = 0; events.push({ t: 'SP_START', kind }); };
   const startPB = () => { s.mode = 'PB'; s.pbLeft = PB_GAMES; s.pbPts = 0; s.pbRight = false; events.push({ t: 'PB_START', ultima: s.ultima }); };
   const startUAT = (kind: SpKind) => {
@@ -440,6 +486,7 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
   };
   const endChain = () => {
     events.push({ t: 'AT_END', got: s.chainGot });
+    s.scStock = 0;
     // 設定示唆（AT終了画面・トロフィー）
     const scr = END_SCREENS.filter(([, min]) => setting >= min);
     events.push({ t: 'END_SCREEN', kind: pick(rng, scr.map(([k, , w]) => [k, w] as [string, number])) });
@@ -491,7 +538,8 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
       if (has('PULLBACK')) { events.push({ t: 'PULLBACK' }); const k = s.keepWins; resetChain(k); startAT('引き戻し', true); }
       else if (at) { resetChain(); startAT(at.why, true); }
       else if (cz) {
-        s.mode = 'CZ'; s.czLeft = CZ_GAMES; s.czPts = 0; s.czEnd = rng() < GSET.theEnd[si]; s.czWin = s.czEnd;
+        s.mode = 'CZ'; s.czLeft = CZ_GAMES; s.czPts = 0; s.czHoles = 0; s.czEnd = rng() < GSET.theEnd[si]; s.czWin = s.czEnd;
+        if (s.czEnd) s.czLeft += 5;
         s.czReal = 0; s.lcdG = 0; s.czGoal = 0; s.pullback = 0; s.shortCeil = false;
         events.push({ t: 'CZ_START', why: cz.why });
         if (s.czEnd) events.push({ t: 'THE_END' });
@@ -502,8 +550,19 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
     }
     case 'CZ': {
       s.sinceHit++; s.czLeft--;
-      s.czPts += PTS[d.role] + circ.hits.length * 20;
-      if ((has('THE_END') || circ.sevens.length) && !s.czEnd) { s.czEnd = true; s.czWin = true; events.push({ t: 'THE_END' }); }
+      const front = s.czLeft >= CZ_GAMES - CZ_FRONT;   // このゲームが前半パートだったか（減算後）
+      s.czHoles += circ.hits.length;
+      s.czPts += PTS[d.role] + circ.hits.length * HOLE_PTS;
+      if (circ.hits.length) events.push({ t: 'HOLES', n: s.czHoles });
+      // THE END: サークル内にボーナス図柄 or 弾痕10個。前半の残りゲーム数 +5G
+      if ((has('THE_END') || circ.sevens.length || s.czHoles >= THE_END_HOLES) && !s.czEnd) {
+        s.czEnd = true; s.czWin = true; events.push({ t: 'THE_END' });
+        if (front) s.czLeft += 5;
+      } else if (s.czEnd) {
+        // THE END中: ターゲットチャンスのストック抽選（レア役・サークル内バレットで期待大）
+        const p = strongRare(d.role, d.tier) ? 1 : weakRare(d.role, d.tier) ? 0.5 : 0.08 + 0.2 * circ.hits.length;
+        if (rng() < p) { s.scStock++; events.push({ t: 'SC_STOCK', n: s.scStock }); }
+      }
       if (s.czLeft === CZ_GAMES - CZ_FRONT) events.push({ t: 'CZ_JUDGE' });
       const r = has('CZ_RESULT');
       if (s.czLeft <= 0 && r) {
@@ -525,23 +584,24 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
       const a = has('ADD'); if (a) addCoins(a.n, a.kind);
       const sp = has('SP'), sc = has('SC');
       if (sp) startSP(sp.kind, 'AT');
-      else if (sc) { s.scFirst = false; startSC(sc.why); }
+      else if (sc) { s.scFirst = false; if (s.scStock > 0) s.scStock--; startSC(sc.why); }
       else checkAtEnd();
       break;
     }
     case 'SC': {
       s.atG++; s.scLeft--;
-      s.scPts += PTS[d.role] + circ.hits.length * 25;
+      const got = has('SC_CIRCLE');
+      if (got) { s.scCircles = Math.min(6, s.scCircles + got.n); events.push({ t: 'SC_CIRCLES', n: s.scCircles }); }
       const r0 = has('SC_RESULT');
-      const r = r0 && scJudge(r0, s.scPts, circ.sevens.length > 0);
+      const r = r0 && scJudge(r0, circ.hits.length + circ.sevens.length, circ.sevens.length > 0);
       if (s.scLeft <= 0 && r) {
-        s.atG = 0; s.scAt = pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
+        s.atG = 0; s.scAt = s.scStock > 0 ? 3 : pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
         s.mode = 'AT';
         if (r.win) {
           s.wins = Math.min(3, s.wins + 1); s.setWins++;
           events.push({ t: 'SC_END', win: true, reward: r.reward, n: r.n, wins: s.wins });
           if (s.wins >= 3 && !s.pbRight) { s.pbRight = true; events.push({ t: 'PB_RIGHT' }); }
-          if (r.reward === 'COIN') addCoins(r.n); else startSP(r.reward, 'AT');
+          if (r.reward === 'COIN') addCoins(r.n); else startSP(r.reward, r.reward === 'UNB' ? 'UATNEW' : 'AT');
         } else events.push({ t: 'SC_END', win: false, reward: 'COIN', n: 0, wins: s.wins });
         if (s.mode === 'AT' && s.remain <= 0) {
           if (s.pbRight) startPB(); else if (s.scFromLac) endSet(); else checkAtEnd();
@@ -586,7 +646,7 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
       break;
     }
     case 'UAT': {
-      const a = has('ADD'); if (a) addCoins(a.n, a.kind);
+      const a = has('ADD'); if (a) addCoins(a.n + circ.sevens.length * (a.sv ?? 0), a.kind);
       const sp = has('SP');
       if (sp) startSP(sp.kind, 'UAT');
       else if (s.remain <= 0) startPB();
