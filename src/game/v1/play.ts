@@ -5,6 +5,7 @@ import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES } from '../reels.ts';
 import { Lcd } from './lcd.ts';
 import { sound } from '../audio.ts';
+import { leverHTML, kickLever, keyCommand } from '../controls.ts';
 import '../styles/v1.css';
 
 const WAIT_MS = 4100; // 1ゲームの最短時間（ウェイト）
@@ -62,7 +63,7 @@ export class MachineScreen {
       b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); f(); b.classList.add('pressed'); });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => b.classList.remove('pressed')));
     };
-    tap('.btn-lever', () => this.lever());
+    tap('.btn-lever', () => { kickLever(this.$('.btn-lever')); this.lever(); });
     tap('.btn-bet', () => { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } });
     [0, 1, 2].forEach(i => tap(`.btn-stop[data-i="${i}"]`, () => this.stopReel(i)));
     this.$('.btn-exit').addEventListener('click', () => this.exit());
@@ -73,12 +74,14 @@ export class MachineScreen {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (e.repeat) return;
-    const k = e.key.toLowerCase();
-    const map: Record<string, number> = { '1': 0, '2': 1, '3': 2, z: 0, x: 1, c: 2, arrowleft: 0, arrowdown: 1, arrowright: 2, j: 0, k: 1, l: 2 };
-    if (k === ' ' || k === 'enter' || k === 'arrowup') { e.preventDefault(); sound.unlock(); this.lever(); }
-    else if (k in map) { e.preventDefault(); sound.unlock(); this.stopReel(map[k]); }
+    const c = keyCommand(e); if (!c) return;
+    e.preventDefault(); sound.unlock();
+    if (c.t === 'lever') { if (this.phase === 'idle') kickLever(this.$('.btn-lever')); this.lever(); }
+    else if (c.t === 'stop') this.stopReel(c.i);
+    else if (c.t === 'bet') { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } }
+    else this.$('.help').classList.toggle('show');
   }
+
 
   private async init() {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.neon);
@@ -403,7 +406,7 @@ const TEMPLATE = (label: string) => `
   </div>
   <div class="controls">
     <button class="btn-bet">MAX<br>BET</button>
-    <button class="btn-lever"><span>LEVER</span></button>
+    ${leverHTML()}
     <div class="stops">
       <button class="btn-stop" data-i="0"><i></i></button>
       <button class="btn-stop" data-i="1"><i></i></button>
@@ -414,6 +417,7 @@ const TEMPLATE = (label: string) => `
   <div class="toast"></div>
   <div class="help">
     <h3>遊び方</h3>
+    <p>キーボード: Space / Enter / ↑ ＝レバー、1・2・3 / Z・X・C / ← ↓ → ＝左・中・右ストップ、B＝MAX BET、H＝遊び方（日本語入力ONでも操作できます）。</p>
     <p>レバー（Space / Enter）で3枚掛け＆抽選。ストップボタン（1・2・3 / ←↓→）で各リールを停止。</p>
     <p>最大4コマのスベリで成立役を引き込みます。チェリー・クリスタル・赤7は<b>目押し</b>が必要です。</p>
     <p>AT中は押し順ナビ（第1停止）に従うとベル9枚。ボーナス成立時は「赤7を狙え!」。</p>

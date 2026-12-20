@@ -6,6 +6,7 @@ import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
 import { GunLcd } from './lcd.ts';
 import { sound } from '../audio.ts';
+import { leverHTML, kickLever, keyCommand } from '../controls.ts';
 import '../styles/gun.css';
 
 const WAIT_MS = 4100;
@@ -120,7 +121,7 @@ export class MachineScreen {
       b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); f(); b.classList.add('pressed'); });
       ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => b.classList.remove('pressed')));
     };
-    tap('.btn-lever', () => this.lever());
+    tap('.btn-lever', () => { kickLever(this.$('.btn-lever')); this.lever(); });
     tap('.btn-bet', () => { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } });
     [0, 1, 2].forEach(i => tap(`.btn-stop[data-i="${i}"]`, () => this.stopReel(i)));
     tap('.btn-push', () => this.push());
@@ -148,12 +149,14 @@ export class MachineScreen {
   }
 
   private onKey(e: KeyboardEvent) {
-    if (e.repeat) return;
-    const k = e.key.toLowerCase();
-    const map: Record<string, number> = { '1': 0, '2': 1, '3': 2, z: 0, x: 1, c: 2, arrowleft: 0, arrowdown: 1, arrowright: 2, j: 0, k: 1, l: 2 };
-    if (k === ' ' || k === 'enter' || k === 'arrowup') { e.preventDefault(); sound.unlock(); this.lever(); }
-    else if (k in map) { e.preventDefault(); sound.unlock(); this.stopReel(map[k]); }
+    const c = keyCommand(e); if (!c) return;
+    e.preventDefault(); sound.unlock();
+    if (c.t === 'lever') { if (this.phase === 'idle') kickLever(this.$('.btn-lever')); this.lever(); }
+    else if (c.t === 'stop') this.stopReel(c.i);
+    else if (c.t === 'bet') { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } }
+    else this.$('.help').classList.toggle('show');
   }
+
 
   private async init() {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.iron);
@@ -380,8 +383,6 @@ export class MachineScreen {
       if (i === 0 && d.circles?.g7 && IRON_REELS.windows[0][target][0] === 'G7') {
         this.lcd.neon('1確!!', '#3aff9a', 1200, '緑7停止'); this.lamp('green', 1200); sound.stopSpecial();
       }
-      // 通常時は左第1停止（変則押しはペナルティ）
-      if (n === 1 && i !== 0 && ['NORMAL', 'CHG'].includes(d.mode)) this.lcd.message('変則押しペナルティ!', '#ff3b1f', 1600);
       if (n === 3) void this.settle();
     });
     this.setStopLamps();
@@ -523,7 +524,6 @@ export class MachineScreen {
         case 'END_SCREEN': if (e.kind !== 'default') { L.message(`終了画面: ${END_SCREEN_TEXT[e.kind] ?? e.kind}`, '#ffe0a0', 2600); await sleep(1500); } break;
         case 'TROPHY': this.showTrophy(e.color); break;
         case 'PULLBACK': await this.darkness(800); L.burst(); this.lamp('rainbow', 2600); this.blinkCab(); L.title('引き戻し!!', 'IRON RUSH 再突入!!', 'rainbow', 2600); sound.fanfare('uat'); await sleep(2400); break;
-        case 'PENALTY': L.message('ペナルティ: 左から押してください', '#ff3b1f', 2000); break;
         case 'HOLES': L.message(`弾痕 ${e.n}/${THE_END_HOLES}`, '#3ad8ff', 1000); break;
         case 'SC_STOCK': L.neon('STOCK', '#ffd23f', 1300, `ターゲットチャンス ストック ${e.n}`); sound.add(); await sleep(900); break;
         case 'ITEM': this.showItemBox({ kind: e.kind, color: e.color }, true); await sleep(900); break;
@@ -713,7 +713,7 @@ const TEMPLATE = (label: string) => `
     <div class="seg"><label>PAY</label><span class="seg-pay">0</span></div>
   </div>
   <div class="controls">
-    <div class="lever-box"><button class="btn-lever"><span>LEVER</span></button><button class="btn-bet">MAX<br>BET</button></div>
+    <div class="lever-box">${leverHTML()}<button class="btn-bet">MAX<br>BET</button></div>
     <div class="stops">
       <button class="btn-stop" data-i="0"><i></i></button>
       <button class="btn-stop" data-i="1"><i></i></button>
@@ -728,7 +728,7 @@ const TEMPLATE = (label: string) => `
   <div class="custom"><div class="box"><h3>カスタム</h3><div class="rows"></div><p class="note">見た目と告知だけの設定です。抽選結果は変わりません。</p><button class="close">閉じる</button></div></div>
   <div class="help">
     <h3>遊び方（IRON SIGHT）</h3>
-    <p>レバー（Space / Enter）で3枚掛け＆抽選。ストップ（1・2・3 / ←↓→）で停止。通常時は必ず左リールから（変則押しはペナルティでレア役の抽選が無効）。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビ（①②③、変則押しあり）に従ってください。</p>
+    <p>キーボード: Space / Enter / ↑ ＝レバー（3枚掛け＆抽選）、1・2・3 / Z・X・C / ← ↓ → ＝左・中・右ストップ、B＝MAX BET、H＝遊び方。押し順は自由（変則押しのペナルティなし）。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビ（①②③、変則押しあり）に従ってください。</p>
     <p>リール配列（20コマ）: ベル・リプレイは5コマ間隔で必ず停止。左リールに緑7の2連、中・右リールにはバレットが5コマ毎。役: ベル揃い9枚／スイカ揃い5枚／チェリー2枚（中段=強）／リプレイ・リプレイ・バレット＝チャンス目1枚。</p>
     <p><b>ターゲットサークル</b>: リール上・中段6マスに出現。サークル内にバレット図柄を<b>目押し</b>で止めると命中、7・BARなら大チャンス。どのマスに止められるかはレバーオン時に抽選され、狙った図柄がサークルの3コマ上〜サークル内に見えたときに押せば引き込みます（ビタ押し不要）。サークル出現時に左リール上段へ緑7を狙い、止まれば1確目（命中チャンス）。<b>色目押しナビ</b>（特化ゾーン・上位AT中のレアベル）は中・右リール中段に指定の7/BARを狙うと大量上乗せ。右のライフルはタップで演出用ギミックが動きます。</p>
     <h3>ゲームフロー</h3>

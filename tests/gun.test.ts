@@ -281,15 +281,14 @@ describe('IRON SIGHT 目押し・ナビ', () => {
       expect([...d.order!].sort()).toEqual([0, 1, 2]);
     }
   });
-  it('通常時の変則押し（左以外から）はペナルティ: レア役由来の抽選が無効', () => {
+  it('通常時の変則押し（左以外から）でもペナルティなし: 抽選は有効', () => {
     const st = base({});
     const d = dec(st, [{ t: 'CHG' }, { t: 'HIGH' }], 'CH_W');
-    const pen = applyStops(st, d, NO_WIN, () => 0.99, 1, 1);
-    expect(pen.events.some(e => e.t === 'PENALTY')).toBe(true);
-    expect(pen.state.mode).toBe('NORMAL');
-    expect(pen.state.high).toBe(0);
-    const ok = applyStops(st, d, NO_WIN, () => 0.99, 1, 0);
-    expect(ok.state.mode).toBe('CHG');
+    for (const first of [0, 1, 2]) {
+      const r = applyStops(st, d, NO_WIN, () => 0.99, 1, first);
+      expect(r.state.mode).toBe('CHG');
+      expect(r.events.some(e => (e as { t: string }).t === 'PENALTY')).toBe(false);
+    }
   });
   it('CZ: 弾痕10個でTHE END（勝利確定・前半+5G）', () => {
     const st = base({ mode: 'CZ', czLeft: CZ_GAMES - 2, czHoles: THE_END_HOLES - 1 });

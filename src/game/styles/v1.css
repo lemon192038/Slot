@@ -45,9 +45,7 @@
 .m-v1 .controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 4px 0; flex: 1; }
 .m-v1 .btn-bet { width: 96px; height: 96px; border-radius: 50%; border: 4px solid #8a6; background: radial-gradient(circle at 40% 35%, #fff9, #3a4 40%, #142); color: #fff; font-weight: 900; font-size: 18px; }
 .m-v1 .btn-bet.lit { box-shadow: 0 0 24px #6f6; }
-.m-v1 .btn-lever { width: 140px; height: 140px; border-radius: 50%; border: 6px solid #889; background: radial-gradient(circle at 38% 30%, #fff, #ff5a6a 30%, #a00010 70%, #400); color: #fff; font: 900 22px "Arial Black", sans-serif; box-shadow: 0 8px 0 #300, 0 0 0 6px #222a50; transition: transform .05s; }
-.m-v1 .btn-lever.lit { box-shadow: 0 8px 0 #300, 0 0 0 6px #222a50, 0 0 40px rgba(255, 60, 60, .8); }
-.m-v1 .btn-lever.pressed { transform: translateY(6px); box-shadow: 0 2px 0 #300, 0 0 0 6px #222a50; }
+.m-v1 .btn-lever.lever3d { --knob: #d0102a; --knob-hi: #ff9aa4; --knob-lo: #400008; --lv-glow: #ff3c3c; transform: scale(1.12); }
 .m-v1 .stops { display: flex; gap: 14px; }
 .m-v1 .btn-stop { width: 104px; height: 104px; border-radius: 50%; border: 5px solid #556; background: radial-gradient(circle at 40% 35%, #667, #223 60%, #111); position: relative; transition: transform .05s; box-shadow: 0 6px 0 #000; }
 .m-v1 .btn-stop.lit { border-color: #9cf; background: radial-gradient(circle at 40% 35%, #fff, #4cf 35%, #058 80%); box-shadow: 0 6px 0 #024, 0 0 26px #4cf; }

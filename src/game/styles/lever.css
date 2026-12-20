@@ -1,0 +1,48 @@
+/* リアルなレバー（3機種共通）。色は各機種CSSの --knob / --knob-hi / --knob-lo / --lv-glow で指定 */
+.btn-lever.lever3d {
+  --knob: #c8102e; --knob-hi: #ff8a8a; --knob-lo: #3a0008; --lv-glow: #ff4a4a;
+  position: relative; width: 112px; height: 132px; padding: 0; border: 0; background: none; box-shadow: none;
+  border-radius: 0; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; transform: none;
+}
+.btn-lever.lever3d:focus { outline: none; }
+.btn-lever.lever3d:focus-visible .lv-plate { outline: 2px solid var(--lv-glow); outline-offset: 3px; }
+/* 取付プレート */
+.lv-plate { position: absolute; left: 50%; top: 4px; width: 70px; height: 34px; margin-left: -35px; border-radius: 10px;
+  background: linear-gradient(180deg, #5a5d62, #202226 55%, #0c0d0f); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 4px rgba(0,0,0,.8), 0 3px 6px rgba(0,0,0,.6); }
+.lv-plate i { position: absolute; left: 50%; top: 9px; width: 24px; height: 16px; margin-left: -12px; border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 40%, #000 45%, #2a2c30 70%, #55585e); box-shadow: inset 0 2px 3px #000; }
+/* 軸＋玉 */
+.lv-arm { position: absolute; left: 50%; top: 20px; width: 0; height: 0; transform-origin: 0 0; }
+.lv-shaft { position: absolute; left: -7px; top: 0; width: 14px; height: 54px; border-radius: 7px; transform-origin: 50% 0;
+  background: linear-gradient(90deg, #6b6f75, #f4f6f8 35%, #b9bdc3 55%, #4a4d52); box-shadow: 0 2px 4px rgba(0,0,0,.5); }
+.lv-knob { position: absolute; left: -33px; top: 40px; width: 66px; height: 66px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff 0 6%, var(--knob-hi) 14%, var(--knob) 46%, var(--knob-lo) 92%);
+  box-shadow: inset -6px -8px 14px rgba(0,0,0,.45), inset 4px 4px 8px rgba(255,255,255,.25), 0 8px 12px rgba(0,0,0,.55); }
+.lv-knob::after { content: ''; position: absolute; left: 16px; top: 9px; width: 20px; height: 11px; border-radius: 50%;
+  background: rgba(255,255,255,.75); filter: blur(1.5px); transform: rotate(-22deg); }
+.lv-shadow { position: absolute; left: 50%; top: 112px; width: 64px; height: 14px; margin-left: -32px; border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(0,0,0,.6), transparent 70%); }
+.lv-key { position: absolute; left: 0; right: 0; bottom: -6px; font: 800 9px/1 sans-serif; letter-spacing: .12em; color: rgba(255,255,255,.55); display: none; }
+@media (hover: hover) and (pointer: fine) { .lv-key { display: block; } }
+/* 遊技可能時: 玉が光る */
+.btn-lever.lever3d.lit .lv-knob { box-shadow: inset -6px -8px 14px rgba(0,0,0,.45), inset 4px 4px 8px rgba(255,255,255,.25), 0 8px 12px rgba(0,0,0,.55), 0 0 18px 3px var(--lv-glow); animation: lv-breath 1.6s ease-in-out infinite; }
+@keyframes lv-breath { 50% { filter: brightness(1.18); } }
+/* 押し込み中（指を置いている間） */
+.btn-lever.lever3d.pressed .lv-shaft { transform: scaleY(1.42); }
+.btn-lever.lever3d.pressed .lv-knob { transform: translateY(23px) scale(1.06); }
+.btn-lever.lever3d.pressed .lv-shadow { transform: scale(.82); opacity: .8; }
+.lv-shaft, .lv-knob, .lv-shadow { transition: transform .07s ease-in; }
+/* 叩いた時: 下まで倒れて、ばねで戻る */
+.btn-lever.lever3d.kick .lv-shaft { animation: lv-shaft .52s cubic-bezier(.2,.8,.3,1); }
+.btn-lever.lever3d.kick .lv-knob { animation: lv-knob .52s cubic-bezier(.2,.8,.3,1); }
+.btn-lever.lever3d.kick .lv-shadow { animation: lv-shad .52s ease-out; }
+@keyframes lv-shaft { 0% { transform: scaleY(1); } 18% { transform: scaleY(1.45); } 30% { transform: scaleY(1.45); } 55% { transform: scaleY(.9); } 72% { transform: scaleY(1.06); } 86% { transform: scaleY(.98); } 100% { transform: scaleY(1); } }
+@keyframes lv-knob { 0% { transform: none; } 18% { transform: translateY(24px) scale(1.07); } 30% { transform: translateY(24px) scale(1.07); } 55% { transform: translateY(-5px) scale(.98); } 72% { transform: translateY(3px); } 86% { transform: translateY(-1px); } 100% { transform: none; } }
+@keyframes lv-shad { 18%, 30% { transform: scale(.8); opacity: .8; } 100% { transform: none; } }
+.btn-lever.lever3d.pressed.kick .lv-shaft, .btn-lever.lever3d.pressed.kick .lv-knob { animation: none; }
+/* プレートのネジ・軸の付け根（ゴムブーツ） */
+.lv-plate::before, .lv-plate::after { content: ''; position: absolute; top: 13px; width: 7px; height: 7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d8dade, #6a6d72 60%, #2a2c30); box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
+.lv-plate::before { left: 7px; } .lv-plate::after { right: 7px; }
+.lv-shaft::before { content: ''; position: absolute; left: -4px; top: -2px; width: 22px; height: 12px; border-radius: 50% / 60%;
+  background: radial-gradient(ellipse at 50% 30%, #3a3c40, #0a0a0c); box-shadow: 0 2px 2px rgba(0,0,0,.6); }

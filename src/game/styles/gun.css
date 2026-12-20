@@ -67,9 +67,8 @@
 .m-gun .controls { position: relative; margin: 14px 30px 0; height: 130px; display: flex; align-items: center; justify-content: space-between;
   background: linear-gradient(180deg, #6e7260, #45483a); border-radius: 26px 26px 14px 14px; padding: 0 26px; box-shadow: inset 0 3px 0 rgba(255,255,255,.2); }
 .m-gun .lever-box { display: flex; align-items: center; gap: 12px; }
-.m-gun .btn-lever { width: 92px; height: 92px; border-radius: 50%; border: 0; background: radial-gradient(circle at 35% 30%, #555, #0c0c0c); box-shadow: 0 6px 0 #000, inset 0 0 0 4px #2a2a2a; color: #ffcf80; font-weight: 900; font-size: 14px; }
-.m-gun .btn-lever.lit { box-shadow: 0 6px 0 #000, inset 0 0 0 4px #ff8a1f, 0 0 20px #ff8a1f; }
-.m-gun .btn-lever.pressed { transform: translateY(5px); box-shadow: 0 1px 0 #000; }
+.m-gun .btn-lever.lever3d { --knob: #1d1f22; --knob-hi: #8a8f96; --knob-lo: #000; --lv-glow: #ff8a1f; }
+.m-gun .lv-key { color: #ffcf80; }
 .m-gun .btn-bet { width: 64px; height: 64px; border-radius: 50%; border: 0; background: radial-gradient(circle at 35% 30%, #d0d4d8, #6a6e72); font-weight: 900; font-size: 12px; color: #222; box-shadow: 0 4px 0 #222; }
 .m-gun .btn-bet.lit { background: radial-gradient(circle at 35% 30%, #ffe0a0, #ff8a1f); }
 .m-gun .stops { display: flex; gap: 22px; padding: 16px 26px; border-radius: 40px; background: linear-gradient(180deg, #f2efe6, #c9c4b4); box-shadow: inset 0 -4px 0 rgba(0,0,0,.25); }

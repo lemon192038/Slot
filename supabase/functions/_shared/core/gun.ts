@@ -452,7 +452,7 @@ export type GameEvent =
   | { t: 'UAT_START'; remain: number; ultima: boolean } | { t: 'CONT'; why: string } | { t: 'STOCK' }
   | { t: 'AT_END'; got: number } | { t: 'PULLBACK' } | { t: 'FREEZE' } | { t: 'GOAL'; lcd: LcdMode }
   | { t: 'ITEM'; kind: ItemKind; color: ItemColor } | { t: 'RP_FLASH' } | { t: 'BOSS' } | { t: 'GGO_END' }
-  | { t: 'HOLES'; n: number } | { t: 'SC_STOCK'; n: number } | { t: 'SC_CIRCLES'; n: number } | { t: 'PENALTY' }
+  | { t: 'HOLES'; n: number } | { t: 'SC_STOCK'; n: number } | { t: 'SC_CIRCLES'; n: number }
   | { t: 'TROPHY'; color: 'bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow' } | { t: 'END_SCREEN'; kind: string };
 
 export interface SettleResult { stops: number[]; eval: EvalResult; pay: number; state: MState; events: GameEvent[] }
@@ -476,17 +476,12 @@ function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, landed: number, sev: boole
   return { ...r, win, reward, n: win && reward === 'COIN' ? r.n : 0 };
 }
 
-/** 通常時の変則押し（第1停止が左以外）で無効になる抽選（規定ゲーム数・天井・直撃は対象外） */
-const PENALTY_WHY = ['レア役', '強チェリー', '弾丸MAX', '強チャンス目'];
-const penalized = (a: Act) => ['HIGH', 'BULLET', 'CHG', 'CHARGE'].includes(a.t) || ((a.t === 'CZ' || a.t === 'AT_WIN') && PENALTY_WHY.includes(a.why));
-
 export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng, setting = 1, first: number | null = null): SettleResult {
-  const pen = (d0.mode === 'NORMAL' || d0.mode === 'CHG') && first !== null && first !== 0 && !d0.freeze;
-  const d: Decision = pen ? { ...d0, acts: d0.acts.filter(a => !penalized(a)) } : d0;
-  const penEv: GameEvent[] = pen ? [{ t: 'PENALTY' }] : [];
+  void first;   // 変則押しペナルティは廃止（押し順は自由）
+  const d = d0;
   const ev = evaluate(stops, IRON_REELS);
   const s: MState = { ...st0 };
-  const events: GameEvent[] = [...penEv];
+  const events: GameEvent[] = [];
   const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;
   const pay = ev.pay + (d.mode === 'UAT' && ev.wins.includes('BL') ? UAT_BELL_BONUS : 0);
   s.games++; s.replay = ev.replay; s.lastAdd = 0;
