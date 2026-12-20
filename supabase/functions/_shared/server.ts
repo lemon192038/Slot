@@ -81,6 +81,14 @@ export interface PublicState {
 export interface LeverResponse { decision: Decision; coins: number; state: MState; resumed: boolean }
 export interface SettleResponse { result: SettleResult; coins: number; decision: Decision }
 
+/** プレイヤーに見せない内部状態（特殊モード・裏継続など。示唆でのみ伝える） */
+const HIDDEN_KEYS = ['ggo', 'ggoPb', 'ura', 'setStock'];
+const HIDDEN_ACTS = ['GGO'];
+// deno-lint-ignore no-explicit-any
+const pubState = <T,>(st: T): T => { const o = { ...(st as any) }; for (const k of HIDDEN_KEYS) delete o[k]; return o; };
+// deno-lint-ignore no-explicit-any
+const pubDecision = <T,>(d: T): T => ({ ...(d as any), acts: ((d as any).acts ?? []).filter((a: { t: string }) => !HIDDEN_ACTS.includes(a.t)) });
+
 export class GameServer {
   constructor(private store: Store, private rng: Rng) {}
 
@@ -96,7 +104,7 @@ export class GameServer {
     const { m, row } = await this.load(machineId);
     const coins = await this.store.getCoins(userId);
     const pending = row.pending && row.pending.user_id === userId ? row.pending.decision : null;
-    return { machine: { id: m.id, number: m.number, name: m.name, model: m.model ?? 'v2' }, state: row.state, pending, coins, stats: row.stats };
+    return { machine: { id: m.id, number: m.number, name: m.name, model: m.model ?? 'v2' }, state: pubState(row.state), pending: pending && pubDecision(pending), coins, stats: row.stats };
   }
 
   /** 保留中のゲームを確定する（内部用） */
@@ -114,7 +122,7 @@ export class GameServer {
       stats, coinDelta: r.pay, log, requireSeat,
     });
     void userId;
-    return { result: r, coins, decision: d };
+    return { result: { ...r, state: pubState(r.state) }, coins, decision: pubDecision(d) };
   }
 
   async lever(userId: string, machineId: string): Promise<LeverResponse> {
@@ -123,7 +131,7 @@ export class GameServer {
     if (!seatValid(m, userId)) throw new GameError('SEAT', '着席していません');
     if (row.pending) {
       if (row.pending.user_id === userId) {
-        return { decision: row.pending.decision, coins: await this.store.getCoins(userId), state: row.state, resumed: true };
+        return { decision: pubDecision(row.pending.decision), coins: await this.store.getCoins(userId), state: pubState(row.state), resumed: true };
       }
       await this.finish(m, row, row.pending.user_id, DEFAULT_PRESSES, false);
       ({ m, row } = await this.load(machineId));
@@ -136,7 +144,7 @@ export class GameServer {
       machineId, userId, version: row.version, state: row.state, pending, stats: row.stats,
       coinDelta: -d.bet, log: null, requireSeat: true,
     });
-    return { decision: d, coins, state: row.state, resumed: false };
+    return { decision: pubDecision(d), coins, state: pubState(row.state), resumed: false };
   }
 
   async settle(userId: string, machineId: string, presses: unknown): Promise<SettleResponse> {

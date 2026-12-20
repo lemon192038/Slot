@@ -23,6 +23,17 @@ export const MODE_NAMES: Record<Mode, string> = {
 export const SP_NAMES: Record<SpKind, string> = {
   NB: 'ナイトレイド', UNB: 'ハイパーナイトレイド', WP: 'ウォーターパニック', SA: 'スナイパーアタック', BE: 'ブレイドエンド',
 };
+/**
+ * 特殊モード（通常モードとは別軸。滞在中は機械割100%超）。名称・キャラはオリジナル。
+ * BLADE: 液晶G数天井を最大500Gに短縮 / CHARM: CZ当選の一部をAT直撃に変換
+ * SNIPE: AT中は常にターゲットチャンス高確 / REAPER: AT中1戦目が強敵（勝てば上位CZ権利）
+ */
+export type Special = 'BLADE' | 'CHARM' | 'SNIPE' | 'REAPER';
+export const SPECIAL_NAMES: Record<Special, string> = { BLADE: 'ブレードモード', CHARM: 'チャームモード', SNIPE: 'スナイプモード', REAPER: 'リーパーモード' };
+/** 示唆アイテム（リール左に表示・メニューに残る）。ALL=いずれかのモード */
+export type ItemKind = Special | 'ALL';
+export const ITEM_NAMES: Record<ItemKind, string> = { BLADE: 'ビームブレード', CHARM: 'VRゴーグル', SNIPE: 'ロングライフル', REAPER: '黒いハンドガン', ALL: 'バギー' };
+export type ItemColor = 'blue' | 'green' | 'red';
 export const LCD_MODE_NAMES: Record<LcdMode, string> = { A: '通常A', B: '通常B', C: '通常C', D: '通常D', H: '天国' };
 export const CHAIN_MODES: Mode[] = ['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'];
 const CONSUME: Mode[] = ['AT', 'SC', 'UAT'];          // 差枚を消化するモード（特化・上位CZ・ラストチャンス中は停止）
@@ -76,6 +87,7 @@ export interface MState {
   pbLeft: number; pbPts: number; ultima: boolean;
   uatCount: number; setStock: number; ura: boolean; sets: number;
   pullback: number; keepWins: number;
+  ggo: Special | null; ggoInit: boolean; ggoBoss: boolean; ggoPb: boolean; scBoss: boolean; item: { kind: ItemKind; color: ItemColor } | null;
   chainGot: number; chainNet: number;
   replay: boolean; lastAdd: number;
 }
@@ -86,7 +98,7 @@ export const initialState = (): MState => ({
   remain: 0, atG: 0, scAt: 0, scFirst: true, atHigh: 0, wins: 0, setWins: 0, pbRight: false,
   scLeft: 0, scPts: 0, scFromLac: false, scCircles: 0, lacLeft: 0, spKind: 'NB', spLeft: 0, spAfter: 'AT', spGot: 0,
   pbLeft: 0, pbPts: 0, ultima: false, uatCount: 0, setStock: 0, ura: false, sets: 0,
-  pullback: 0, keepWins: 0, chainGot: 0, chainNet: 0, replay: false, lastAdd: 0,
+  pullback: 0, keepWins: 0, ggo: null, ggoInit: false, ggoBoss: false, ggoPb: false, scBoss: false, item: null, chainGot: 0, chainNet: 0, replay: false, lastAdd: 0,
 });
 
 // ---- 設定差（index 0..5 = 設定1..6）----
@@ -99,7 +111,7 @@ export const GSET = {
     [['A', 37], ['B', 31], ['C', 16], ['D', 11], ['H', 5]],
     [['A', 34], ['B', 31], ['C', 17], ['D', 13], ['H', 5]],
   ] as [LcdMode, number][][],
-  zoneP: [0.28, 0.29, 0.285, 0.30, 0.295, 0.33],         // 各チャンスゾーンでの当選率
+  zoneP: [0.27, 0.28, 0.275, 0.285, 0.29, 0.32],         // 各チャンスゾーンでの当選率
   direct: [1 / 18091.8, 1 / 14000, 1 / 12000, 1 / 9000, 1 / 7000, 1 / 5000], // AT直撃（特殊モード相当）
   strongChance: [0.155, 0.165, 0.175, 0.185, 0.195, 0.205], // チャンス目のうち強チャンス目の割合（強B相当の設定差）
   czBase: [0.17, 0.165, 0.18, 0.17, 0.205, 0.20],
@@ -107,12 +119,17 @@ export const GSET = {
   czRev: [0.016, 0.055, 0.027, 0.10, 0.039, 0.12],   // 逆転抽選
   theEnd: [1 / 20177.5, 1 / 17000, 1 / 15000, 1 / 12000, 1 / 11000, 1 / 9000], // 確定CZ（ラストショット）
   epRate: [0.10, 0.11, 0.11, 0.12, 0.12, 0.14],        // CZ失敗時の一騎討ち突入率
-  scBase: [0.27, 0.27, 0.275, 0.28, 0.285, 0.29],        // ターゲットチャンス: サークル着地なしでの勝率
+  scBase: [0.24, 0.22, 0.225, 0.23, 0.245, 0.225],        // ターゲットチャンス: サークル着地なしでの勝率
   scHit: [0.10, 0.10, 0.105, 0.11, 0.115, 0.12],         // ターゲットチャンス: サークルあたりの「止めてよい」抽選
   cont: [0.060, 0.065, 0.066, 0.077, 0.100, 0.090],    // AT終了時のセット継続
   ura: [0.02, 0.02, 0.025, 0.03, 0.03, 0.035],           // 裏継続モード移行（AT初当たり時）
   pbBase: [0.17, 0.17, 0.175, 0.18, 0.18, 0.18],        // ファントムバトル基本勝率（+ポイント）
   blade: [0.050, 0.052, 0.054, 0.059, 0.070, 0.085],   // 上位CZ勝利時のブレイドエンド選択率
+  blade5: [0.102, 0.105, 0.11, 0.115, 0.125, 0.25],  // ブレードモード移行（設定変更後・AT終了後）
+  charm: [0.02, 0.02, 0.025, 0.03, 0.035, 0.04],
+  snipe: [0.02, 0.02, 0.025, 0.025, 0.03, 0.035],
+  reaper: [0.015, 0.015, 0.02, 0.02, 0.025, 0.03],    // 設定変更後は3倍
+  czItem: [0.203, 0.22, 0.24, 0.26, 0.28, 0.301],     // CZ失敗時のアイテム出現率
   pullback: [1 / 2500, 1 / 2400, 1 / 2300, 1 / 2200, 1 / 2100, 1 / 2000], // 引き戻し（毎ゲーム全役）
 };
 
@@ -134,7 +151,7 @@ export type Act =
   | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind }
   | { t: 'ADD'; n: number; kind?: 'BREAK' | 'BIG'; per?: number; sv?: number } | { t: 'AT_HIGH' } | { t: 'SP'; kind: SpKind }
   | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
-  | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' } | { t: 'SC_CIRCLE'; n: number };
+  | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' } | { t: 'SC_CIRCLE'; n: number } | { t: 'GGO'; mode: Special | null } | { t: 'RP_FLASH' };
 
 export interface Decision {
   role: Role;
@@ -230,10 +247,28 @@ const weakRare = (r: Role, tier: Tier) => r === 'CH_W' || r === 'CR' || (r === '
 const strongRare = (r: Role, tier: Tier) => r === 'CH_S' || (r === 'CHANCE' && tier === 'STRONG');
 
 /** 液晶ゲーム数モードと今回のCZ当選ゲーム数を決める */
-export function drawGoal(rng: Rng, si: number): { lcd: LcdMode; goal: number } {
+export function drawGoal(rng: Rng, si: number, blade = false): { lcd: LcdMode; goal: number } {
   const lcd = pick(rng, GSET.lcdW[si]);
-  for (const z of LCD_ZONES[lcd]) if (rng() < GSET.zoneP[si]) return { lcd, goal: z };
-  return { lcd, goal: LCD_CEILS[lcd] };
+  const cap = blade ? BLADE_CEIL : LCD_CEIL_MAX;
+  for (const z of LCD_ZONES[lcd]) if (z <= cap && rng() < GSET.zoneP[si]) return { lcd, goal: z };
+  return { lcd, goal: Math.min(cap, LCD_CEILS[lcd]) };
+}
+export const BLADE_CEIL = 500;
+/** 特殊モード抽選（設定変更後 reset=true / AT終了後） */
+function drawSpecial(rng: Rng, si: number, reset: boolean): Special | null {
+  const v = rng();
+  let acc = GSET.blade5[si];
+  if (v < acc) return 'BLADE';
+  acc += GSET.charm[si]; if (v < acc) return 'CHARM';
+  acc += GSET.snipe[si]; if (v < acc) return 'SNIPE';
+  acc += GSET.reaper[si] * (reset ? 3 : 1); if (v < acc) return 'REAPER';
+  return null;
+}
+/** 示唆アイテム: 赤=表示モード濃厚 / 緑=いずれかのモードに約50% / 青=チャンス */
+function drawItem(rng: Rng, ggo: Special | null): { kind: ItemKind; color: ItemColor } {
+  if (ggo) return { kind: rng() < 0.2 ? 'ALL' : ggo, color: pick<ItemColor>(rng, [['red', 30], ['green', 35], ['blue', 35]]) };
+  const kinds: ItemKind[] = ['BLADE', 'CHARM', 'SNIPE', 'REAPER', 'ALL'];
+  return { kind: kinds[Math.floor(rng() * kinds.length)], color: rng() < 0.2 ? 'green' : 'blue' };
 }
 
 /** レバーオン: 小役・CZ・AT・サークル・バトル結果・上乗せをすべてここで抽選する */
@@ -255,8 +290,12 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   if (freeze) { tier = 'PREMIUM'; acts.push({ t: 'FREEZE' }); }
 
   const weak = weakRare(role, tier), strong = strongRare(role, tier);
+  // 設定変更（リセット）後の初回: 特殊モード抽選（リーパー優遇）
+  if (!st.ggoInit) acts.push({ t: 'GGO', mode: drawSpecial(rng, si, true) });
+  // リーパーモード滞在中の通常時リプレイの一部で強フラッシュ
+  if (mode === 'NORMAL' && role === 'RP' && st.ggo === 'REAPER' && rng() < 0.12) acts.push({ t: 'RP_FLASH' });
   if ((mode === 'NORMAL' || mode === 'CHG') && !st.czGoal) {
-    const g = drawGoal(rng, si); acts.push({ t: 'GOAL', n: g.goal, lcd: g.lcd });
+    const g = drawGoal(rng, si, st.ggo === 'BLADE'); acts.push({ t: 'GOAL', n: g.goal, lcd: g.lcd });
   }
   const goal = st.czGoal || (acts.find(a => a.t === 'GOAL') as { n: number } | undefined)?.n || LCD_CEIL_MAX;
 
@@ -284,9 +323,11 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
         if (full && rng() < 0.2) r = { t: 'CZ', why: '弾丸MAX' };
       }
     }
-    if ((!r || r.t === 'CHG') && (st.lcdG + 1 >= goal || st.czReal + 1 >= (st.shortCeil ? CZ_CEIL_SHORT : CZ_CEIL) || st.lcdG + 1 >= LCD_CEIL_MAX)) {
+    if ((!r || r.t === 'CHG') && (st.lcdG + 1 >= goal || st.czReal + 1 >= (st.shortCeil ? CZ_CEIL_SHORT : CZ_CEIL) || st.lcdG + 1 >= (st.ggo === 'BLADE' ? BLADE_CEIL : LCD_CEIL_MAX))) {
       r = { t: 'CZ', why: st.lcdG + 1 >= goal ? '規定ゲーム数' : '天井' };
     }
+    // チャームモード: CZ当選の一部をAT直撃に変換
+    if (r?.t === 'CZ' && st.ggo === 'CHARM' && rng() < 0.5) r = { t: 'AT_WIN', why: 'チャーム直撃' };
     if (r) acts.push(r);
   } else if (mode === 'CHG') {
     if (role === 'CH_S' && rng() < 0.5) acts.push({ t: 'CZ', why: '強チェリー' });
@@ -317,12 +358,13 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       if (!win && rng() < GSET.epRate[si]) acts.push({ t: 'EP' });
     }
   } else if (mode === 'AT') {
-    const scP = strong ? (st.atHigh > 0 ? 1 : 0.66) : weak ? (st.atHigh > 0 ? 0.5 : 0.102) : 0;
+    const hi = st.atHigh > 0 || st.ggo === 'SNIPE';   // スナイプモードはAT中ずっと高確
+    const scP = strong ? (hi ? 1 : 0.66) : weak ? (hi ? 0.5 : 0.102) : 0;
     if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
     else if (rng() < scP) acts.push({ t: 'SC', why: 'レア役' });
     else if (st.atG + 1 >= st.scAt) acts.push({ t: 'SC', why: 'ゲーム数' });
     else {
-      if (weak && st.atHigh <= 0 && rng() < 0.402) acts.push({ t: 'AT_HIGH' });
+      if (weak && !hi && rng() < 0.402) acts.push({ t: 'AT_HIGH' });
       if (strong && rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[20, 55], [30, 30], [50, 12], [100, 3]]) });
       else if (rng() < 1 / 2000) acts.push({ t: 'ADD', n: pick(rng, [[200, 70], [300, 25], [500, 5]]), kind: 'BREAK' });
       else if (isBell(role) && rng() < 1 / 400) acts.push({ t: 'ADD', n: 20 });
@@ -409,6 +451,7 @@ export type GameEvent =
   | { t: 'PB_START'; ultima: boolean } | { t: 'PB_END'; win: boolean; kind: SpKind }
   | { t: 'UAT_START'; remain: number; ultima: boolean } | { t: 'CONT'; why: string } | { t: 'STOCK' }
   | { t: 'AT_END'; got: number } | { t: 'PULLBACK' } | { t: 'FREEZE' } | { t: 'GOAL'; lcd: LcdMode }
+  | { t: 'ITEM'; kind: ItemKind; color: ItemColor } | { t: 'RP_FLASH' } | { t: 'BOSS' } | { t: 'GGO_END' }
   | { t: 'HOLES'; n: number } | { t: 'SC_STOCK'; n: number } | { t: 'SC_CIRCLES'; n: number } | { t: 'PENALTY' }
   | { t: 'TROPHY'; color: 'bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow' } | { t: 'END_SCREEN'; kind: string };
 
@@ -458,7 +501,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     if (n <= 0) return;
     s.remain += n; s.lastAdd += n; if (s.mode === 'SP') s.spGot += n; events.push({ t: 'ADD', n, kind });
   };
-  const newGoal = () => { const g = drawGoal(rng, si); s.lcdMode = g.lcd; s.czGoal = g.goal; s.lcdG = 0; };
+  const newGoal = () => { const g = drawGoal(rng, si, s.ggo === 'BLADE'); s.lcdMode = g.lcd; s.czGoal = g.goal; s.lcdG = 0; };
   const startAT = (why: string, fresh: boolean) => {
     s.mode = 'AT';
     s.remain = Math.max(0, s.remain) + AT_BASE + pick(rng, [[0, 70], [20, 20], [50, 8], [100, 2]]);
@@ -472,9 +515,14 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     events.push({ t: 'AT_START', remain: s.remain, why });
   };
   const resetChain = (keep = 0) => {
-    s.chainGot = 0; s.chainNet = 0; s.wins = keep; s.pbRight = keep >= 3; s.ultima = false; s.uatCount = 0; s.setStock = 0; s.sets = 0; s.remain = 0;
+    s.chainGot = 0; s.chainNet = 0; s.wins = keep; s.pbRight = keep >= 3; s.ggoBoss = false; s.ultima = false; s.uatCount = 0; s.setStock = 0; s.sets = 0; s.remain = 0;
   };
-  const startSC = (why: string, fromLac = false) => { s.mode = 'SC'; s.scLeft = SC_GAMES; s.scPts = 0; s.scCircles = 0; s.scFromLac = fromLac; events.push({ t: 'SC_START', why }); };
+  const startSC = (why: string, fromLac = false) => {
+    s.mode = 'SC'; s.scLeft = SC_GAMES; s.scPts = 0; s.scCircles = 0; s.scFromLac = fromLac; events.push({ t: 'SC_START', why });
+    // リーパーモード: AT中1戦目は強敵（勝利で上位CZ権利）
+    s.scBoss = s.ggo === 'REAPER' && !s.ggoBoss;
+    if (s.scBoss) { s.ggoBoss = true; events.push({ t: 'BOSS' }); }
+  };
   const startSP = (kind: SpKind, after: MState['spAfter']) => { s.mode = 'SP'; s.spKind = kind; s.spLeft = SP_GAMES[kind]; s.spAfter = after; s.spGot = 0; events.push({ t: 'SP_START', kind }); };
   const startPB = () => { s.mode = 'PB'; s.pbLeft = PB_GAMES; s.pbPts = 0; s.pbRight = false; events.push({ t: 'PB_START', ultima: s.ultima }); };
   const startUAT = (kind: SpKind) => {
@@ -495,6 +543,11 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
       if (ok.length) events.push({ t: 'TROPHY', color: ok[Math.floor(rng() * ok.length)][0] });
     }
     s.keepWins = s.wins;
+    // 特殊モード再抽選。スナイプ・リーパーは引き戻し区間（50G）だけ引き継ぐ
+    const prev = s.ggo, next = drawSpecial(rng, si, false);
+    s.ggoPb = !next && (prev === 'SNIPE' || prev === 'REAPER');
+    s.ggo = next ?? (s.ggoPb ? prev : null);
+    if (rng() < 0.3) showItem();
     resetChain();
     s.mode = 'NORMAL'; s.atG = 0; s.scLeft = 0; s.spLeft = 0; s.pbLeft = 0; s.lacLeft = 0;
     s.sinceHit = 0; s.czReal = 0; s.pullback = PULLBACK_GAMES; s.high = 0; s.bullets = 0;
@@ -514,6 +567,10 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     else { s.mode = 'LAC'; s.lacLeft = LAC_GAMES; s.remain = 0; events.push({ t: 'LAC_START' }); }
   };
 
+  const gg = has('GGO');
+  if (gg) { s.ggoInit = true; s.ggo = gg.mode; }
+  if (has('RP_FLASH')) events.push({ t: 'RP_FLASH' });
+  const showItem = () => { s.item = drawItem(rng, s.ggo); events.push({ t: 'ITEM', kind: s.item.kind, color: s.item.color }); };
   const goal = has('GOAL');
   if (goal) { s.czGoal = goal.n; s.lcdMode = goal.lcd; events.push({ t: 'GOAL', lcd: goal.lcd }); }
 
@@ -524,7 +581,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     case 'NORMAL': case 'CHG': {
       s.sinceHit++; s.czReal++; s.lcdG++;
       if (s.high > 0) s.high--;
-      if (s.pullback > 0) s.pullback--;
+      if (s.pullback > 0) { s.pullback--; if (s.pullback === 0 && s.ggoPb) { s.ggoPb = false; s.ggo = null; } }
       if (has('HIGH')) { s.high = 32; events.push({ t: 'HIGH' }); }
       const b = has('BULLET');
       if (b) { s.bullets = b.full ? 0 : s.bullets + 1; events.push({ t: 'BULLET', n: b.full ? BULLET_MAX : s.bullets }); }
@@ -569,7 +626,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
         events.push({ t: 'CZ_END', win: r.win, rev: r.rev });
         if (r.win) { resetChain(); startAT('スクワッドバトル', true); }
         else if (has('EP')) { s.mode = 'EP'; s.epLeft = EP_GAMES; events.push({ t: 'EP_START' }); }
-        else { s.mode = 'NORMAL'; newGoal(); }
+        else { s.mode = 'NORMAL'; if (rng() < GSET.czItem[si]) showItem(); newGoal(); }
       }
       break;
     }
@@ -600,7 +657,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
         if (r.win) {
           s.wins = Math.min(3, s.wins + 1); s.setWins++;
           events.push({ t: 'SC_END', win: true, reward: r.reward, n: r.n, wins: s.wins });
-          if (s.wins >= 3 && !s.pbRight) { s.pbRight = true; events.push({ t: 'PB_RIGHT' }); }
+          if ((s.wins >= 3 || s.scBoss) && !s.pbRight) { s.pbRight = true; events.push({ t: 'PB_RIGHT' }); }
           if (r.reward === 'COIN') addCoins(r.n); else startSP(r.reward, r.reward === 'UNB' ? 'UATNEW' : 'AT');
         } else events.push({ t: 'SC_END', win: false, reward: 'COIN', n: 0, wins: s.wins });
         if (s.mode === 'AT' && s.remain <= 0) {

@@ -1,6 +1,6 @@
 // IRON SIGHT（オリジナル機種）の遊技画面: レバー→サーバー抽選→目押し停止→サーバー確定→演出
 import { targetsAt, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
-import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
+import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, ITEM_NAMES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
@@ -22,6 +22,7 @@ const END_SCREEN_TEXT: Record<string, string> = {
   default: 'MISSION COMPLETE', odd: '夕焼けの見張り台', even: '星空のキャンプ', high: '木陰の休息', high2: '花火の夜',
   s2: '整備ドック', s3: '温泉キャンプ', s4: '海辺の休日', s6: '満天の祝杯',
 };
+const ITEM_COLOR_TEXT = { blue: '青', green: '緑', red: '赤' };
 const TROPHY_TEXT = { bronze: '銅トロフィー', silver: '銀トロフィー', gold: '金トロフィー', bolt: '稲妻トロフィー', rainbow: '虹トロフィー' };
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 /** 筐体ランプの基本色（状態ごと） */
@@ -142,7 +143,8 @@ export class MachineScreen {
   private renderCustom() {
     const c = this.custom;
     const row = (k: string, label: string, vals: string[], cur: string) => `<div class="row"><label>${label}</label>${vals.map(v => `<button data-k="${k}" data-v="${v}" class="${v === cur ? 'on' : ''}">${v === '50' || v === '100' ? v + '%' : v}</button>`).join('')}</div>`;
-    this.$('.custom .rows').innerHTML = row('pre', '先告知（AT中）', ['OFF', 'CHANCE', '50', '100'], c.pre) + row('cut', 'カットイン', ['COOL', 'CUTE'], c.cut) + row('vib', '振動', ['ON', 'OFF'], c.vib ? 'ON' : 'OFF');
+    const it = this.lastItem;
+    this.$('.custom .rows').innerHTML = `<div class="row"><label>最後の示唆アイテム</label><span class="item-last">${it ? `${ITEM_COLOR_TEXT[it.color]}の${ITEM_NAMES[it.kind]}` : 'なし'}</span></div>` + row('pre', '先告知（AT中）', ['OFF', 'CHANCE', '50', '100'], c.pre) + row('cut', 'カットイン', ['COOL', 'CUTE'], c.cut) + row('vib', '振動', ['ON', 'OFF'], c.vib ? 'ON' : 'OFF');
   }
 
   private onKey(e: KeyboardEvent) {
@@ -225,6 +227,7 @@ export class MachineScreen {
     this.$('.mode-name').textContent = s.mode === 'SP' ? SP_NAMES[s.spKind] : MODE_NAMES[s.mode];
     this.$('.replay-lamp').classList.toggle('on', s.replay);
     // 弾丸カウンター
+    this.showItemBox(s.item ?? null, false);
     this.$('.bullets').innerHTML = Array.from({ length: BULLET_MAX }, (_, i) => `<i class="${i < s.bullets ? 'on' : ''}"></i>`).join('');
   }
 
@@ -484,6 +487,7 @@ export class MachineScreen {
         case 'SC_START': {
           L.flare('#3aff9a'); this.lamp('green', 1800);
           L.cutin('TARGET CHANCE', this.cc('#3aff9a'), `${e.why}契機! 勝利期待度 約50%`); sound.cutin(); await sleep(1500);
+          if (events.some(x => x.t === 'BOSS')) break;   // 強敵はBOSSイベントで紹介
           const [en, sub] = ENEMIES[Math.floor(Math.random() * ENEMIES.length)];
           L.enemy(en, sub); sound.stepup(2); await sleep(1700);
           L.say(RAY, line('SC'), 2600); break;
@@ -522,6 +526,10 @@ export class MachineScreen {
         case 'PENALTY': L.message('ペナルティ: 左から押してください', '#ff3b1f', 2000); break;
         case 'HOLES': L.message(`弾痕 ${e.n}/${THE_END_HOLES}`, '#3ad8ff', 1000); break;
         case 'SC_STOCK': L.neon('STOCK', '#ffd23f', 1300, `ターゲットチャンス ストック ${e.n}`); sound.add(); await sleep(900); break;
+        case 'ITEM': this.showItemBox({ kind: e.kind, color: e.color }, true); await sleep(900); break;
+        case 'RP_FLASH': this.reels.setFlash('strobe', 1400); this.lcd.flash('#d0001a', 220); this.lamp('red', 1400); sound.cutin(); this.vibe(160); break;
+        case 'BOSS': L.flare('#ff2040'); this.lamp('red', 1800); L.enemy('BLACK REAPER', '黒衣の死神 ― 撃破で上位CZ権利!!'); sound.stepup(3); this.vibe([80, 40, 80]); await sleep(1800);
+          L.say('リーパー', 'ここで終わりだ。', 2200, true); await sleep(900); break;
         case 'SC_CIRCLES': L.message(`サークル獲得 ×${e.n}`, '#3aff9a', 900); break;
         case 'GOAL': case 'CHARGE': case 'ADD': case 'FREEZE': break;
       }
@@ -533,6 +541,15 @@ export class MachineScreen {
       if (adds >= 100) { this.reels.setFlash('gold', 1200); this.blinkCab(); }
       await sleep(1300);
     }
+  }
+
+  private lastItem: { kind: keyof typeof ITEM_NAMES; color: keyof typeof ITEM_COLOR_TEXT } | null = null;
+  private showItemBox(it: { kind: keyof typeof ITEM_NAMES; color: keyof typeof ITEM_COLOR_TEXT } | null, fresh: boolean) {
+    this.lastItem = it;
+    const b = this.$('.item-box');
+    b.dataset.k = it?.kind ?? ''; b.dataset.c = it?.color ?? '';
+    b.title = it ? `${ITEM_COLOR_TEXT[it.color]}の${ITEM_NAMES[it.kind]}` : '示唆アイテム';
+    if (fresh && it) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); this.toast(`示唆アイテム: ${b.title}`); }
   }
 
   private showTrophy(color: keyof typeof TROPHY_TEXT) {
@@ -679,7 +696,7 @@ const TEMPLATE = (label: string) => `
     <div class="cab-tools"><span class="num">${label}</span><button class="btn-custom" title="カスタム">⚙</button><button class="btn-help">?</button><button class="btn-mute">🔊</button></div>
   </div>
   <div class="cab-main">
-    <div class="side-l"><div class="trophy" title="トロフィー"></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
+    <div class="side-l"><div class="trophy" title="トロフィー"></div><div class="item-box" title="示唆アイテム"><i></i><label>ITEM</label></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
     <div class="screen">
       <i class="led l"></i><i class="led r"></i>
       <canvas class="lcd"></canvas>
@@ -719,6 +736,7 @@ const TEMPLATE = (label: string) => `
     <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現。サークル内にバレットで弾痕＋1（1個あたり期待度約10%）、7・BAR停止か弾痕10個で「LAST SHOT」（勝利確定・前半＋5G、ターゲットチャンスのストック抽選）。リプレイ時は中リール上段にボーナス図柄が止まるため、そこにサークルが出れば確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
     <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。1〜4G目の小役でサークルを貯め、最終Gに貯めた数だけサークルが出現。サークル内にバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚、7なら特化ゾーン）。勝利時は基本100枚（〜300枚）上乗せ。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
     <p><b>上位CZ ファントムバトル</b>(約50%): 勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
+    <p>特殊モード（内部・非表示）: ブレード＝液晶天井が最大500G / チャーム＝CZ当選の一部がAT直撃 / スナイプ＝AT中は常にターゲットチャンス高確 / リーパー＝AT中1戦目が強敵（撃破で上位CZ権利）。どれかに滞在していれば機械割100%超。CZ失敗時やAT終了時に台左の「ITEM」に示唆アイテムが出ます（ビームブレード・VRゴーグル・ロングライフル・黒いハンドガン・バギー＝いずれか）。色は 青＜緑（約50%）＜赤（濃厚）。最後のアイテムは⚙カスタム画面でも確認できます。通常時のリプレイ強フラッシュはリーパー濃厚。引き戻し区間ではスナイプ・リーパーを引き継ぎます。</p>
     <p>天井: AT間1200G / CZ間499G（液晶800G）/ リセット・初回上位CZ失敗後256G。AT終了後50Gは引き戻し区間。</p>
     <p class="close">タップで閉じる</p>
   </div>

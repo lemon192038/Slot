@@ -98,4 +98,18 @@ describe('機種ごとのサーバー処理', () => {
       }
     }, 60_000);
   }
+  it('IRON SIGHT: 特殊モード（ggo）と抽選actはプレイヤーに返さない', async () => {
+    const t = memStore();
+    t.m.model = 'gun';
+    t.s.state = getModel('gun').initialState() as unknown as MState;
+    const g = new GameServer(t.store, Math.random);
+    const lv = await g.lever('u1', 'm1');
+    expect(lv.decision.acts.some(a => a.t === 'GGO')).toBe(false);
+    expect('ggo' in (lv.state as object)).toBe(false);
+    const st = await g.settle('u1', 'm1', [{ reel: 0, pos: 3 }, { reel: 1, pos: 1 }, { reel: 2, pos: 1 }]);
+    expect('ggo' in (st.result.state as object)).toBe(false);
+    expect((t.s.state as unknown as { ggoInit: boolean }).ggoInit).toBe(true);
+    const ps = await g.state('u1', 'm1');
+    expect('ggo' in (ps.state as object)).toBe(false);
+  });
 });

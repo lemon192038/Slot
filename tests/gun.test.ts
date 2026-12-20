@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
-  THE_END_HOLES, type Decision, type MState,
+  THE_END_HOLES, BLADE_CEIL, drawGoal, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
 import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
 
@@ -321,5 +321,71 @@ describe('IRON SIGHT 目押し・ナビ', () => {
     }
     expect(on).toBeGreaterThan(0);
     expect(off).toBe(0);
+  });
+});
+
+describe('IRON SIGHT 特殊モード（GGO相当）', () => {
+  it('設定変更後の初回レバーで特殊モード抽選、精算で反映', () => {
+    const st = { ...initialState() };
+    const d = lever(st, 1, () => 0.001);   // 最小乱数 → ブレード
+    const g = d.acts.find(a => a.t === 'GGO') as { mode: string } | undefined;
+    expect(g?.mode).toBe('BLADE');
+    const r = applyStops(st, d, NO_WIN, () => 0.99);
+    expect(r.state.ggoInit).toBe(true);
+    expect(r.state.ggo).toBe('BLADE');
+    expect(lever(r.state, 1, Math.random).acts.some(a => a.t === 'GGO')).toBe(false);
+  });
+  it('ブレード: 液晶ゲーム数の天井が500G', () => {
+    for (let i = 0; i < 300; i++) expect(drawGoal(Math.random, 0, true).goal).toBeLessThanOrEqual(BLADE_CEIL);
+    const st = base({ ggo: 'BLADE', ggoInit: true, czGoal: 800, lcdG: BLADE_CEIL - 1 });
+    expect(lever(st, 1, () => 0.99).acts.some(a => a.t === 'CZ')).toBe(true);
+  });
+  it('チャーム: CZ当選の一部がAT直撃に変換', () => {
+    let at = 0;
+    for (let i = 0; i < 400; i++) {
+      const st = base({ ggo: 'CHARM', ggoInit: true, czGoal: 100, lcdG: 99 });
+      const d = lever(st, 1, Math.random);
+      if (d.acts.some(a => a.t === 'AT_WIN' && a.why === 'チャーム直撃')) at++;
+    }
+    expect(at).toBeGreaterThan(120); expect(at).toBeLessThan(280);
+  });
+  it('スナイプ: AT中は常に高確（弱レア役でターゲットチャンス約50%）', () => {
+    let sc = 0, n = 0;
+    for (let i = 0; i < 3000; i++) {
+      const st = base({ mode: 'AT', remain: 100, scAt: 999, ggo: 'SNIPE', ggoInit: true });
+      const d = lever(st, 1, Math.random);
+      if (!['CH_W', 'CR'].includes(d.role)) continue;
+      n++; if (d.acts.some(a => a.t === 'SC')) sc++;
+    }
+    expect(sc / n).toBeGreaterThan(0.4);
+  });
+  it('リーパー: AT中1戦目は強敵、勝てば上位CZ権利', () => {
+    const st = base({ mode: 'AT', remain: 100, ggo: 'REAPER', ggoInit: true });
+    const s1 = applyStops(st, dec(st, [{ t: 'SC', why: 'レア役' }]), NO_WIN, () => 0.99);
+    expect(s1.events.some(e => e.t === 'BOSS')).toBe(true);
+    const j = { ...s1.state, scLeft: 1 };
+    const w = applyStops(j, dec(j, [{ t: 'SC_RESULT', win: true, reward: 'COIN', n: 100 }]), NO_WIN, () => 0.99);
+    expect(w.state.pbRight).toBe(true);
+    // 2戦目は通常
+    const s2 = applyStops({ ...w.state, mode: 'AT' }, dec({ ...w.state, mode: 'AT' }, [{ t: 'SC', why: 'レア役' }]), NO_WIN, () => 0.99);
+    expect(s2.events.some(e => e.t === 'BOSS')).toBe(false);
+  });
+  it('CZ失敗時の一部で示唆アイテム（赤は表示モード濃厚）', () => {
+    let items = 0;
+    for (let i = 0; i < 500; i++) {
+      const st = base({ mode: 'CZ', czLeft: 1, ggo: 'SNIPE', ggoInit: true });
+      const r = applyStops(st, dec(st, [{ t: 'CZ_RESULT', win: false, rev: false }]), NO_WIN, Math.random);
+      const it = r.events.find(e => e.t === 'ITEM') as { kind: string; color: string } | undefined;
+      if (!it) continue;
+      items++;
+      if (it.color === 'red') expect(['SNIPE', 'ALL']).toContain(it.kind);
+    }
+    expect(items).toBeGreaterThan(50);
+    for (let i = 0; i < 500; i++) {
+      const st = base({ mode: 'CZ', czLeft: 1, ggoInit: true });
+      const r = applyStops(st, dec(st, [{ t: 'CZ_RESULT', win: false, rev: false }]), NO_WIN, Math.random);
+      const it = r.events.find(e => e.t === 'ITEM') as { color: string } | undefined;
+      if (it) expect(it.color).not.toBe('red');
+    }
   });
 });
