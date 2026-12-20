@@ -7,3 +7,4 @@
 - 実在機種の版権要素（キャラ・名称・映像・音）は使わない。オリジナル演出のみ。
 - iPad Safari を考慮（pointerdown・タッチ領域・AudioContext のユーザー操作解錠）。
 - 作業状況は PROGRESS.md に記録。
+- Edge Function の本番デプロイは、push 済みコミットの SHA を使い index.ts から `https://raw.githubusercontent.com/lemon192038/slot/<sha>/supabase/functions/_shared/server.ts` を import して MCP で deploy する（リポジトリは公開）。
