@@ -30,6 +30,9 @@ const STAGE_SKY: Record<string, [string, string, string]> = {
   前線基地: ['#060606', '#3a2a06', '#d09a20'],
 };
 
+/** ヒビの位置（CZ前半10G分） */
+const CRACK_POS: [number, number][] = [[200, 230], [760, 260], [420, 330], [600, 200], [130, 400], [860, 410], [320, 190], [680, 380], [520, 450], [80, 220]];
+
 export class GunLcd {
   ctx: Ctx;
   hud: GunHud = {
@@ -55,14 +58,28 @@ export class GunLcd {
   cutin(a: string, color = '#ff8a1f', b = '') { this.fx.push({ kind: 'cutin', t0: performance.now(), dur: 1500, a, b, color }); }
   title(a: string, b: string, color = '#ff8a1f', dur = 3000) { this.fx.push({ kind: 'title', t0: performance.now(), dur, a, b, color }); }
   message(a: string, color = '#fff', dur = 1800) { this.fx = this.fx.filter(f => f.kind !== 'msg'); this.fx.push({ kind: 'msg', t0: performance.now(), dur, a, color }); }
-  addPop(n: number, unit = '枚') { this.fx.push({ kind: 'pop', t0: performance.now(), dur: 1600, n, unit }); }
+  addPop(n: number, unit = '枚') { if (unit === 'G') return this.bigAdd(n, 'G'); this.fx.push({ kind: 'pop', t0: performance.now(), dur: 1600, n, unit }); }
   scope(dur = 1200) { this.fx.push({ kind: 'scope', t0: performance.now(), dur }); }
   stepup(level: number) { this.fx.push({ kind: 'step', t0: performance.now(), dur: 380 * level + 600, n: level }); }
   flash(color = '#fff', ms = 160) { this.flashColor = color; this.flashUntil = performance.now() + ms; }
   shake(amp = 8, ms = 300) { this.shakeAmp = amp; this.shakeUntil = performance.now() + ms; }
   freezeFx(ms: number) { this.fx.push({ kind: 'freeze', t0: performance.now(), dur: ms }); }
   /** 勝利告知: 虹色の光の粒＋斜体の金属調「WIN」 */
-  win(sub = '', color = '#ffd23f') { this.fx = this.fx.filter(f => f.kind !== 'win'); this.fx.push({ kind: 'win', t0: performance.now(), dur: 2600, b: sub, color }); }
+  win(sub = '', color = '#ffd23f') { this.fx = this.fx.filter(f => f.kind !== 'win'); this.fx.push({ kind: 'win', t0: performance.now(), dur: 3400, b: sub, color }); }
+  /** VS画面（斜め2分割） */
+  vs(a: string, b: string, dur = 1800) { this.fx.push({ kind: 'vs', t0: performance.now(), dur, a, b }); }
+  /** 敵紹介カード（赤背景） */
+  enemy(name: string, sub = '', dur = 1900) { this.fx.push({ kind: 'enemy', t0: performance.now(), dur, a: name, b: sub }); }
+  /** グリッチ文字（THE END / HEAD SHOT / CLEAR） */
+  stamp(a: string, color = '#ffffff', dur = 1200) { this.fx = this.fx.filter(f => f.kind !== 'stamp'); this.fx.push({ kind: 'stamp', t0: performance.now(), dur, a, color }); }
+  /** 完全暗転（液晶全消灯） */
+  blackout(dur = 1000) { this.fx.push({ kind: 'black', t0: performance.now(), dur }); }
+  /** AT突入タイトル: 赤背景で1文字ずつ組み上がる */
+  atTitle(a: string, b = '', rainbow = false, dur = 2600) { this.fx.push({ kind: 'attitle', t0: performance.now(), dur, a, b, color: rainbow ? 'rainbow' : '#ff2a1a' }); }
+  /** 特化ゾーンのリザルト「TOTAL +N枚」 */
+  result(name: string, n: number, dur = 2800) { this.fx.push({ kind: 'result', t0: performance.now(), dur, a: name, n }); }
+  /** 敗北: 小さく控えめな表示 */
+  lose(a: string, dur = 1800) { this.fx.push({ kind: 'lose', t0: performance.now(), dur, a }); }
   /** 上乗せ告知: 枚数で背景色が変わる（紫<赤<金<虹） */
   bigAdd(n: number, unit = '枚') { this.fx = this.fx.filter(f => f.kind !== 'add'); this.fx.push({ kind: 'add', t0: performance.now(), dur: 2000, n, unit }); }
   /** ネオン管風テキスト（CHANCE / LOCK ON / NEXT JUDGE など） */
@@ -74,8 +91,8 @@ export class GunLcd {
   /** 横一文字のレンズフレア */
   flare(color = '#3aff9a', dur = 1100) { this.fx.push({ kind: 'flare', t0: performance.now(), dur, color }); }
   /** キャラクターのセリフ（字幕） */
-  say(name: string, text: string, dur = 2600) { this.fx = this.fx.filter(f => f.kind !== 'say'); this.fx.push({ kind: 'say', t0: performance.now(), dur, a: name, b: text }); }
-  clearEffects() { this.fx = this.fx.filter(f => ['title', 'pop', 'add', 'win', 'load', 'say'].includes(f.kind)); }
+  say(name: string, text: string, dur = 2600, enemy = false) { this.fx = this.fx.filter(f => f.kind !== 'say'); this.fx.push({ kind: 'say', t0: performance.now(), dur, a: name, b: text, color: enemy ? '#ff3a3a' : '#ff8a1f' }); }
+  clearEffects() { this.fx = this.fx.filter(f => ['title', 'pop', 'add', 'win', 'load', 'say', 'attitle', 'result'].includes(f.kind)); }
 
   render(now: number) {
     const c = this.ctx;
@@ -86,7 +103,6 @@ export class GunLcd {
     this.drawHud(c, now);
     this.fx = this.fx.filter(f => now - f.t0 < f.dur);
     for (const f of this.fx) this.drawFx(c, f, now);
-    if (this.naviOrder) this.drawNavi(c, now);
     if (this.aimText) this.banner(c, this.aimText, LH - 70, '#ff3b1f', now);
     if (now < this.flashUntil) { c.globalAlpha = 0.7; c.fillStyle = this.flashColor; c.fillRect(0, 0, LW, LH); c.globalAlpha = 1; }
     c.restore();
@@ -167,10 +183,10 @@ export class GunLcd {
     this.label(c, judge ? '弾痕の数でAT当落を告知!' : `前半 残り${Math.max(0, this.hud.czLeft - 4)}G  サークルに弾を撃ち込め!`, 480, 140, 22, '#fff');
     // 隊員シルエット
     for (let i = 0; i < 4; i++) { c.fillStyle = 'rgba(0,0,0,0.8)'; const x = 220 + i * 170; c.beginPath(); c.arc(x, 300, 26, 0, Math.PI * 2); c.fill(); c.fillRect(x - 30, 326, 60, 110); }
-    // 弾痕
-    const n = Math.min(20, Math.floor(this.hud.czPts / 20));
-    for (let i = 0; i < n; i++) this.hole(c, 120 + (i % 10) * 76, 200 + Math.floor(i / 10) * 60 + ((i * 37) % 20), 14);
-    this.label(c, `弾痕 ${n}`, 840, 500, 26, '#ffb020');
+    // 弾痕＝液晶ガラスのヒビ（シアン発光）。CZが進むほど画面がヒビだらけになる
+    const n = Math.min(10, Math.floor(this.hud.czPts / 20));
+    for (let i = 0; i < n; i++) this.crack(c, CRACK_POS[i][0], CRACK_POS[i][1], i, now);
+    this.label(c, `${n} HIT`, 840, 500, 30, n >= 6 ? '#ffd23f' : '#3ad8ff');
     if (this.hud.czEnd) this.label(c, 'LAST SHOT MODE', 480, 470, 40, `hsl(${(now / 5) % 360},100%,60%)`);
   }
 
@@ -249,36 +265,25 @@ export class GunLcd {
   private drawHud(c: Ctx, now: number) {
     const h = this.hud;
     c.save();
-    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(LW - 210, 14, 196, 46);
-    c.strokeStyle = '#ff9a1f'; c.lineWidth = 2; c.strokeRect(LW - 210, 14, 196, 46);
-    c.fillStyle = '#ffd080'; c.font = '700 30px "Arial Black", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'middle';
-    if (h.mode === 'NORMAL' || h.mode === 'CHG') c.fillText(`${h.lcdG}G`, LW - 24, 38);
-    else if (['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'].includes(h.mode)) c.fillText(`${h.chainGot}枚`, LW - 24, 38);
-    else if (h.mode === 'EP') c.fillText(`残${h.epLeft}G`, LW - 24, 38);
-    else c.fillText(`残${h.czLeft}G`, LW - 24, 38);
-    c.textAlign = 'left'; c.font = '700 18px sans-serif'; c.fillStyle = '#fff';
-    c.fillText(h.mode === 'NORMAL' || h.mode === 'CHG' ? `STAGE: ${h.stage}` : '', 20, 36);
+    // 液晶ゲーム数（通常時）: 右上のデジタル表示
+    if (h.mode === 'NORMAL' || h.mode === 'CHG') {
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(LW - 170, 14, 156, 44);
+      c.font = 'italic 900 32px "Arial Black", sans-serif'; c.textAlign = 'right'; c.textBaseline = 'middle';
+      c.fillStyle = h.mode === 'CHG' ? '#5af0ff' : '#ffe0a0'; c.shadowColor = c.fillStyle; c.shadowBlur = 10;
+      c.fillText(`${h.lcdG}`, LW - 26, 37); c.shadowBlur = 0;
+      c.textAlign = 'left'; c.font = '700 18px sans-serif'; c.fillStyle = '#fff';
+      c.fillText(`STAGE: ${h.stage}`, 20, 36);
+    }
+    // 上部中央のピル型カウンター（LAST nG / ジャッジまで nG）
+    const pill = h.mode === 'CZ' ? (h.czLeft > 4 ? `LAST ${h.czLeft - 4}G` : `ジャッジまで ${h.czLeft}G`)
+      : h.mode === 'SC' ? `ジャッジまで ${h.scLeft}G` : h.mode === 'LAC' ? `LAST ${h.lacLeft}G` : h.mode === 'PB' ? `NEXT JUDGE ${h.pbLeft}G`
+      : h.mode === 'SP' ? `LAST ${h.spLeft}G` : h.mode === 'EP' ? `LAST ${h.epLeft}G` : h.mode === 'CHG' ? `CHARGE ${h.chgLeft}G` : '';
+    if (pill) this.pill(c, pill, h.mode === 'PB' || h.mode === 'SP' ? '#c060ff' : h.mode === 'SC' ? '#3aff9a' : h.mode === 'CHG' ? '#3ad8ff' : '#ffd23f');
     if (['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'].includes(h.mode)) {
-      for (let i = 0; i < 3; i++) this.medal(c, 30 + i * 40, 80, i < h.wins);
-      if (h.pbRight) this.label(c, '上位CZ権利', 210, 80, 18, '#d070ff');
+      for (let i = 0; i < 3; i++) this.medal(c, 110 + i * 40, 34, i < h.wins);
+      if (h.pbRight) this.badge(c, 'NEXT PHANTOM BATTLE', 84, 60, now);
     }
     if (h.mode === 'NORMAL' && h.pullback > 0) this.label(c, `引き戻し区間 ${h.pullback}G`, 480, 30, 20, `rgba(255,120,40,${0.6 + 0.4 * Math.sin(now / 200)})`);
-    c.restore();
-  }
-
-  private drawNavi(c: Ctx, now: number) {
-    const o = this.naviOrder!;
-    c.save();
-    c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(250, 400, 460, 110);
-    c.strokeStyle = '#ff9a1f'; c.lineWidth = 3; c.strokeRect(250, 400, 460, 110);
-    for (let i = 0; i < 3; i++) {
-      const n = o.indexOf(i) + 1;
-      const x = 330 + i * 150;
-      c.fillStyle = n === 1 ? `rgba(255,${120 + 80 * Math.sin(now / 120)},20,1)` : '#555';
-      c.beginPath(); c.arc(x, 455, 38, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#fff'; c.font = '900 44px "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(String(n), x, 457);
-    }
     c.restore();
   }
 
@@ -330,37 +335,142 @@ export class GunLcd {
         break;
       }
       case 'win': {
-        // 虹色の光の粒が広がり、斜体の金属文字「WIN」がバウンドして着地
+        // 液晶の外周を虹と金の光の粒が額縁のように囲み、右上に斜めの金色「WIN」が着地して保持
+        const e = now - f.t0;
+        c.globalAlpha = Math.min(1, e / 120, (1 - t) * 6);
+        c.fillStyle = 'rgba(255,240,200,0.10)'; c.fillRect(0, 0, LW, LH);
+        const per = 2 * (LW + LH);
+        for (let i = 0; i < 150; i++) {
+          const d = ((i / 150) * per + e * 0.35 * (i % 2 ? 1 : -0.7)) % per;
+          let x: number, y: number;
+          if (d < LW) { x = d; y = 0; } else if (d < LW + LH) { x = LW; y = d - LW; } else if (d < 2 * LW + LH) { x = 2 * LW + LH - d; y = LH; } else { x = 0; y = per - d; }
+          const inw = 6 + ((i * 53) % 46) * (0.7 + 0.3 * Math.sin(e / 200 + i));   // 内側への広がり
+          x += x === 0 ? inw : x === LW ? -inw : 0; y += y === 0 ? inw : y === LH ? -inw : 0;
+          const sz = 2 + (i % 5);
+          c.fillStyle = i % 3 === 0 ? `hsl(${(i * 29 + e / 3) % 360},100%,70%)` : i % 3 === 1 ? '#ffe680' : '#fff';
+          c.shadowColor = c.fillStyle; c.shadowBlur = 8;
+          c.beginPath(); c.arc(x, y, sz * (0.6 + 0.4 * Math.sin(e / 90 + i)), 0, Math.PI * 2); c.fill();
+        }
+        c.shadowBlur = 0;
+        const sc = e < 180 ? 2.4 - e / 180 * 1.5 : e < 340 ? 0.9 + (e - 180) / 160 * 0.1 : 1;
+        c.save(); c.translate(650, 150); c.scale(sc, sc); c.transform(1, 0, -0.25, 1, 0, 0); c.rotate(-0.12);
+        this.metal(c, 'WIN', 0, 0, 170, 'gold', now);
+        c.restore();
+        if (f.b) this.label(c, f.b, 480, 420, 36, f.color!);
+        break;
+      }
+      case 'vs': {
+        const e = now - f.t0, k = Math.min(1, e / 260);
+        c.globalAlpha = Math.min(1, (1 - t) * 6);
+        c.fillStyle = '#ff7a10'; c.beginPath(); c.moveTo(0, 0); c.lineTo(560 * k, 0); c.lineTo(400 * k, LH); c.lineTo(0, LH); c.fill();
+        c.fillStyle = '#b00010'; c.beginPath(); c.moveTo(LW, 0); c.lineTo(LW - 400 * k, 0); c.lineTo(LW - 560 * k, LH); c.lineTo(LW, LH); c.fill();
+        c.fillStyle = '#fff'; c.beginPath(); c.moveTo(552, 0); c.lineTo(568, 0); c.lineTo(408, LH); c.lineTo(392, LH); c.fill();
+        this.scout(c, 220, 330, now);
+        c.fillStyle = '#0a0a0a'; c.beginPath(); c.arc(740, 230, 50, 0, Math.PI * 2); c.fill(); c.fillRect(690, 270, 100, 200);
+        c.fillStyle = '#ff2a2a'; c.fillRect(712, 222, 56, 8);
+        this.label(c, f.a!, 220, 480, 34, '#fff'); this.label(c, f.b!, 740, 500, 34, '#fff');
+        if (e > 200) { const s2 = e < 400 ? 2 - (e - 200) / 200 : 1; c.save(); c.translate(480, 270); c.scale(s2, s2); this.metal(c, 'VS', 0, 0, 150, 'gold', now); c.restore(); }
+        break;
+      }
+      case 'enemy': {
+        const e = now - f.t0, x = e < 200 ? LW * (1 - e / 200) : 0;
+        c.globalAlpha = Math.min(1, (1 - t) * 6);
+        c.translate(x, 0);
+        c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, LW, LH);
+        c.fillStyle = '#c0101a'; c.beginPath(); c.moveTo(80, 150); c.lineTo(LW, 130); c.lineTo(LW - 60, 400); c.lineTo(0, 420); c.fill();
+        c.fillStyle = 'rgba(0,0,0,0.25)'; for (let i = 0; i < 12; i++) c.fillRect(0, 150 + i * 22, LW, 6);
+        c.fillStyle = '#0a0a0a'; c.beginPath(); c.arc(240, 250, 64, 0, Math.PI * 2); c.fill(); c.fillRect(176, 300, 128, 130);
+        c.fillStyle = '#ffe14a'; c.fillRect(210, 240, 60, 10);
+        this.label(c, 'TARGET', 600, 190, 30, '#ffd0d0');
+        this.metal(c, f.a!, 600, 270, 74, 'silver', now);
+        if (f.b) this.label(c, f.b, 600, 350, 26, '#fff');
+        break;
+      }
+      case 'stamp': {
         const e = now - f.t0;
         c.globalAlpha = Math.min(1, (1 - t) * 5);
-        const R = 80 + e * 0.9;
-        for (let i = 0; i < 70; i++) {
-          const a = i * 2.399, rr = (R * (0.3 + ((i * 37) % 70) / 100)) % 560;
-          c.fillStyle = `hsl(${(i * 23 + e / 4) % 360},100%,${65 + (i % 3) * 10}%)`;
-          const sz = 2 + (i % 4) * 1.5;
-          c.fillRect(480 + Math.cos(a) * rr * 1.4, 250 + Math.sin(a) * rr * 0.8, sz, sz);
-        }
-        this.rays(c, 480, 250, '#fff6c0', now, 0.25);
-        const sc = e < 160 ? 2.2 - e / 160 * 1.3 : e < 320 ? 0.9 + (e - 160) / 160 * 0.1 : 1;
-        c.save(); c.translate(560, 250); c.scale(sc, sc); c.transform(1, 0, -0.22, 1, 0, 0); c.rotate(-0.06);
-        this.metal(c, 'WIN', 0, 0, 150, 'gold', now);
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(0, 180, LW, 180);
+        const g = e < 300 ? (Math.random() - 0.5) * 30 : 0;
+        c.save(); c.font = 'italic 900 110px "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.globalCompositeOperation = 'lighter';
+        c.fillStyle = 'rgba(255,0,60,0.8)'; c.fillText(f.a!, 480 - 6 + g, 270);
+        c.fillStyle = 'rgba(0,220,255,0.8)'; c.fillText(f.a!, 480 + 6 - g, 270);
+        c.globalCompositeOperation = 'source-over';
+        c.fillStyle = f.color!; c.shadowColor = '#fff'; c.shadowBlur = 20; c.fillText(f.a!, 480, 270);
         c.restore();
-        if (f.b) this.label(c, f.b, 480, 380, 34, f.color!);
+        if (e < 300) for (let i = 0; i < 8; i++) { c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(0, 190 + Math.random() * 160, LW, 2 + Math.random() * 6); }
+        break;
+      }
+      case 'black': { c.fillStyle = '#000'; c.fillRect(0, 0, LW, LH); break; }
+      case 'attitle': {
+        const e = now - f.t0;
+        c.globalAlpha = Math.min(1, e / 100, (1 - t) * 8);
+        const rb = f.color === 'rainbow';
+        const g = c.createLinearGradient(0, 0, LW, LH);
+        if (rb) { g.addColorStop(0, `hsl(${(now / 6) % 360},90%,40%)`); g.addColorStop(1, `hsl(${(now / 6 + 120) % 360},90%,30%)`); }
+        else { g.addColorStop(0, '#7a0008'); g.addColorStop(0.5, '#e01a10'); g.addColorStop(1, '#5a0004'); }
+        c.fillStyle = g; c.fillRect(0, 0, LW, LH);
+        c.fillStyle = 'rgba(0,0,0,0.2)'; for (let i = 0; i < 30; i++) c.fillRect(((i * 97 + e * 2) % (LW + 200)) - 200, i * 18, 200, 3);   // スピード線
+        const chars = [...f.a!]; const step = 90;
+        c.save(); c.font = 'italic 900 96px "Arial Black", sans-serif';
+        const totalW = c.measureText(f.a!).width; c.restore();
+        let x = 480 - totalW / 2;
+        c.save(); c.font = 'italic 900 96px "Arial Black", sans-serif';
+        chars.forEach((ch, i) => {
+          const w = c.measureText(ch).width, k = Math.min(1, Math.max(0, (e - i * step) / 220));
+          if (k > 0) { c.save(); c.globalAlpha *= k; c.translate(x + w / 2, 250 - (1 - k) * 120); c.scale(1 + (1 - k) * 2, 1 + (1 - k) * 2); this.metal(c, ch, 0, 0, 96, rb ? 'gold' : 'silver', now); c.restore(); }
+          x += w;
+        });
+        c.restore();
+        if (f.b && e > chars.length * step + 200) this.label(c, f.b, 480, 350, 32, '#fff');
+        break;
+      }
+      case 'result': {
+        c.globalAlpha = Math.min(1, t * 8, (1 - t) * 6);
+        c.fillStyle = 'rgba(10,0,30,0.82)'; c.fillRect(0, 0, LW, LH);
+        this.rays(c, 480, 300, '#9a4aff', now, 0.25);
+        this.label(c, `${f.a} RESULT`, 480, 150, 40, '#e0b8ff');
+        this.label(c, 'TOTAL', 480, 230, 44, '#fff');
+        this.metal(c, `+${f.n}枚`, 480, 330, 120, 'gold', now);
+        break;
+      }
+      case 'lose': {
+        c.globalAlpha = Math.min(1, t * 6, (1 - t) * 4) * 0.85;
+        c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(0, 238, LW, 64);
+        c.font = '700 34px "Hiragino Kaku Gothic ProN", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = '#9aa4b0'; c.fillText(f.a!, 480, 270);
         break;
       }
       case 'add': {
-        // 上乗せ: 枚数に応じた色の放射背景＋金属文字が叩きつけられる
-        const n = f.n!, e = now - f.t0;
-        const col = n >= 300 ? 'rainbow' : n >= 100 ? '#ffb020' : n >= 50 ? '#ff3a3a' : '#9a4aff';
+        // 上乗せ: 小=紫の電撃フレーム / 100以上=オレンジの炎＋スピード線 / G数=シアン
+        const n = f.n!, e = now - f.t0, isG = f.unit === 'G';
         c.globalAlpha = Math.min(1, (1 - t) * 4);
-        const bg = c.createRadialGradient(480, 260, 20, 480, 260, 420);
-        const cc = col === 'rainbow' ? `hsl(${(now / 3) % 360},100%,55%)` : col;
-        bg.addColorStop(0, cc); bg.addColorStop(0.5, 'rgba(20,0,40,0.75)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
-        c.fillStyle = bg; c.fillRect(0, 60, LW, 400);
-        this.rays(c, 480, 260, cc, now, 0.35);
+        const big = !isG && n >= 100;
+        const col = isG ? '#2ad8ff' : big ? '#ff7a10' : '#a040ff';
+        c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(0, 150, LW, 220);
+        if (big || isG) {
+          // スピード線
+          c.strokeStyle = isG ? 'rgba(80,200,255,0.7)' : 'rgba(255,200,80,0.75)'; c.lineWidth = 3;
+          for (let i = 0; i < 40; i++) { const y = 160 + ((i * 47) % 200), len = 120 + (i % 5) * 60, x = (LW + 300) - ((e * (1.5 + (i % 4) * 0.4) + i * 120) % (LW + 600)); c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke(); }
+        }
+        if (big) {
+          // 炎（下から揺らめく）
+          for (let i = 0; i < 26; i++) {
+            const x = i * 40, h = 90 + 50 * Math.sin(e / 70 + i * 1.7);
+            const g = c.createLinearGradient(0, 370, 0, 370 - h);
+            g.addColorStop(0, 'rgba(255,60,0,0.9)'); g.addColorStop(0.6, 'rgba(255,170,30,0.6)'); g.addColorStop(1, 'rgba(255,240,120,0)');
+            c.fillStyle = g; c.beginPath(); c.moveTo(x - 30, 370); c.quadraticCurveTo(x, 370 - h * 1.2, x + 30, 370); c.fill();
+          }
+        } else if (!isG) {
+          // 紫の電撃フレーム
+          c.strokeStyle = '#d090ff'; c.shadowColor = '#a040ff'; c.shadowBlur = 16; c.lineWidth = 3;
+          for (const y0 of [158, 362]) { c.beginPath(); c.moveTo(0, y0); for (let x = 0; x <= LW; x += 24) c.lineTo(x, y0 + (Math.random() - 0.5) * 18); c.stroke(); }
+          c.shadowBlur = 0;
+        }
         const sc = e < 140 ? 2.6 - e / 140 * 1.7 : e < 260 ? 0.9 + (e - 140) / 120 * 0.1 : 1;
-        c.save(); c.translate(480, 260); c.scale(sc, sc); c.transform(1, 0, -0.12, 1, 0, 0);
-        this.metal(c, `+${n}${f.unit}`, 0, 0, n >= 100 ? 130 : 112, n >= 300 ? 'gold' : n >= 50 ? 'gold' : 'silver', now);
+        c.save(); c.translate(480, 262); c.scale(sc, sc); c.transform(1, 0, -0.18, 1, 0, 0);
+        if (isG) { c.font = 'italic 900 120px "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 12; c.strokeStyle = '#002a4a'; c.strokeText(`+${n}G`, 0, 0); c.fillStyle = '#7ff0ff'; c.shadowColor = col; c.shadowBlur = 24; c.fillText(`+${n}G`, 0, 0); }
+        else this.metal(c, `+${n}${f.unit}`, 0, 0, big ? 130 : 110, big ? 'gold' : 'silver', now);
         c.restore();
         break;
       }
@@ -369,11 +479,11 @@ export class GunLcd {
         const on = e > 260 || [40, 120, 200].some(k => Math.abs(e - k) < 30);   // 点灯時のチラつき
         c.globalAlpha = Math.min(1, (1 - t) * 5) * (on ? 1 : 0.25);
         c.fillStyle = 'rgba(0,10,20,0.45)'; c.fillRect(0, 160, LW, 200);
-        const w = Math.min(860, f.a!.length * 62 + 120);
+        const w = Math.min(900, f.a!.length * 62 + 120);
         c.strokeStyle = f.color!; c.lineWidth = 4; c.shadowColor = f.color!; c.shadowBlur = 24;
         c.beginPath(); c.moveTo(480 - w / 2 + 30, 180); c.lineTo(480 + w / 2, 180); c.lineTo(480 + w / 2 - 30, 330); c.lineTo(480 - w / 2, 330); c.closePath(); c.stroke();
         c.shadowBlur = 0;
-        this.neonText(c, f.a!, 480, 250, 96, f.color!, now);
+        this.neonText(c, f.a!, 480, 250, 96, f.color!, now, w - 110);
         if (f.b) this.label(c, f.b, 480, 312, 24, '#fff');
         break;
       }
@@ -417,17 +527,16 @@ export class GunLcd {
         break;
       }
       case 'say': {
-        // 字幕: 名前札＋半透明の帯（左下）
+        // 会話パネル: 角を削った枠＋名前札（敵は赤枠・右寄せ）
         c.globalAlpha = Math.min(1, t * 8, (1 - t) * 6);
-        const y = 440;
-        c.fillStyle = 'rgba(0,0,0,0.65)'; c.fillRect(150, y, 790, 76);
-        c.fillStyle = '#ff8a1f'; c.fillRect(150, y, 6, 76);
-        c.fillStyle = '#1a1208'; c.fillRect(168, y - 18, 110, 30);
-        c.strokeStyle = '#ff8a1f'; c.lineWidth = 2; c.strokeRect(168, y - 18, 110, 30);
-        c.font = '900 18px sans-serif'; c.fillStyle = '#ffcf80'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.a!, 223, y - 3);
+        const y = 436, x0 = 150, w = 790, h = 80, k = 16, col = f.color!;
+        c.beginPath(); c.moveTo(x0 + k, y); c.lineTo(x0 + w, y); c.lineTo(x0 + w, y + h - k); c.lineTo(x0 + w - k, y + h); c.lineTo(x0, y + h); c.lineTo(x0, y + k); c.closePath();
+        c.fillStyle = 'rgba(6,10,14,0.78)'; c.fill(); c.strokeStyle = col; c.lineWidth = 2; c.shadowColor = col; c.shadowBlur = 10; c.stroke(); c.shadowBlur = 0;
+        c.fillStyle = col; c.beginPath(); c.moveTo(x0 + 20, y - 16); c.lineTo(x0 + 150, y - 16); c.lineTo(x0 + 138, y + 10); c.lineTo(x0 + 8, y + 10); c.fill();
+        c.font = '900 18px sans-serif'; c.fillStyle = '#120804'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.a!, x0 + 79, y - 3);
         const shown = f.b!.slice(0, Math.ceil((now - f.t0) / 45));   // 1文字ずつ表示
         c.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif'; c.textAlign = 'left'; c.fillStyle = '#fff';
-        c.fillText(shown, 176, y + 44);
+        c.fillText(shown, x0 + 26, y + 48);
         break;
       }
       case 'freeze': {
@@ -523,9 +632,11 @@ export class GunLcd {
     c.restore();
   }
   /** ネオン管風の文字 */
-  neonText(c: Ctx, s: string, x: number, y: number, size: number, color: string, now: number) {
+  neonText(c: Ctx, s: string, x: number, y: number, size: number, color: string, now: number, maxW = LW - 80) {
     c.save();
     c.font = `italic 900 ${size}px "Arial Black", sans-serif`;
+    const w = c.measureText(s).width;
+    if (w > maxW) { size = Math.floor(size * maxW / w); c.font = `italic 900 ${size}px "Arial Black", sans-serif`; }
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.shadowColor = color; c.shadowBlur = 18 + 6 * Math.sin(now / 160);
     c.lineWidth = Math.max(3, size / 14); c.strokeStyle = color; c.strokeText(s, x, y);
@@ -570,6 +681,42 @@ export class GunLcd {
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; c.lineTo(x + Math.cos(a) * 16, y + Math.sin(a) * 16); }
     c.fill();
     if (on) { c.fillStyle = '#5a2a00'; c.font = '900 16px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('W', x, y + 1); }
+  }
+  /** 上部中央のピル型表示 */
+  private pill(c: Ctx, s: string, col: string) {
+    c.save();
+    c.font = '900 26px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif';
+    const w = c.measureText(s).width + 56, x = 480 - w / 2, y = 10, h = 42;
+    c.beginPath(); c.roundRect(x, y, w, h, h / 2);
+    c.fillStyle = 'rgba(0,0,0,0.7)'; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.shadowColor = col; c.shadowBlur = 12; c.stroke();
+    c.shadowBlur = 0; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, 480, y + h / 2 + 1);
+    c.restore();
+  }
+  /** 権利バッジ */
+  private badge(c: Ctx, s: string, x: number, y: number, now: number) {
+    c.save();
+    c.font = 'italic 900 13px "Arial Black", sans-serif';
+    const w = c.measureText(s).width + 30;
+    c.fillStyle = `rgba(150,40,220,${0.75 + 0.2 * Math.sin(now / 200)})`;
+    c.beginPath(); c.moveTo(x + 10, y); c.lineTo(x + w, y); c.lineTo(x + w - 10, y + 26); c.lineTo(x, y + 26); c.fill();
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, x + 14, y + 14);
+    c.restore();
+  }
+  /** ガラスのヒビ（シアン発光） */
+  private crack(c: Ctx, x: number, y: number, seed: number, now: number) {
+    c.save();
+    c.strokeStyle = '#bff6ff'; c.shadowColor = '#2ad8ff'; c.shadowBlur = 10 + 4 * Math.sin(now / 200 + seed); c.lineWidth = 2;
+    let r = seed * 9301 + 49297;
+    const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2 + rnd() * 0.5; let px = x, py = y;
+      c.beginPath(); c.moveTo(px, py);
+      for (let j = 0; j < 4; j++) { px += Math.cos(a + (rnd() - 0.5) * 0.8) * (14 + rnd() * 22); py += Math.sin(a + (rnd() - 0.5) * 0.8) * (14 + rnd() * 22); c.lineTo(px, py); }
+      c.stroke();
+    }
+    c.beginPath(); c.arc(x, y, 18, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = 'rgba(200,250,255,0.5)'; c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill();
+    c.restore();
   }
   hole(c: Ctx, x: number, y: number, r: number) {
     c.fillStyle = '#111'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();

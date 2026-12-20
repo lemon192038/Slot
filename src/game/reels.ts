@@ -11,7 +11,7 @@ export const REELS_H = CELL_H * 3 + PAD_Y * 2;
 type RState = 'stop' | 'accel' | 'spin' | 'stopping' | 'bounce' | 'reverse';
 interface Reel { p: number; state: RState; t0: number; rem: number; target: number; onStop?: () => void }
 
-export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow' | 'sweep' | 'strobe' | 'green';
+export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow' | 'sweep' | 'strobe' | 'green' | 'white';
 
 export interface ReelTheme {
   outer: [string, string, string]; cell: [string, string, string]; shade: [string, string]; frame: string; frameW: number; lamp: string;
@@ -119,6 +119,7 @@ export class ReelView {
       case 'rainbow': return `hsla(${(t / 4 + i * 60 + row * 40) % 360},100%,60%,0.45)`;
       case 'sweep': { const k = Math.floor(t / 110) % 4; return k === i ? 'rgba(255,255,255,0.45)' : k === 3 ? 'rgba(255,200,80,0.3)' : 'rgba(0,0,0,0.55)'; }
       case 'strobe': return Math.floor(t / 60) % 2 ? 'rgba(255,40,30,0.45)' : 'rgba(255,255,255,0.35)';
+      case 'white': return `rgba(255,255,255,${0.55 + 0.15 * Math.sin(t / 90)})`;
       case 'green': return `rgba(60,255,150,${0.2 + 0.2 * Math.sin(t / 70)})`;
       case 'flow': {
         const k = Math.floor(t / 90) % 9;
