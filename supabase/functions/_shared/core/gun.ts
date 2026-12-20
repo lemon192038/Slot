@@ -38,7 +38,7 @@ export const LAC_GAMES = 5;
 export const PB_GAMES = 5;
 export const PULLBACK_GAMES = 50;
 export const AT_BASE = 150;
-export const UAT_BASE = 200;
+export const UAT_BASE = 300;
 export const UAT_BELL_BONUS = 6;  // 上位AT中のベルは15枚
 export const BULLET_MAX = 7;
 export const SP_GAMES: Record<SpKind, number> = { NB: 10, UNB: 10, WP: 5, SA: 1, BE: 1 };
@@ -95,19 +95,19 @@ export const GSET = {
     [['A', 37], ['B', 31], ['C', 16], ['D', 11], ['H', 5]],
     [['A', 34], ['B', 31], ['C', 17], ['D', 13], ['H', 5]],
   ] as [LcdMode, number][][],
-  zoneP: [0.25, 0.26, 0.255, 0.27, 0.265, 0.29],         // 各チャンスゾーンでの当選率
+  zoneP: [0.21, 0.22, 0.215, 0.23, 0.225, 0.25],         // 各チャンスゾーンでの当選率
   direct: [1 / 18091.8, 1 / 14000, 1 / 12000, 1 / 9000, 1 / 7000, 1 / 5000], // AT直撃（特殊モード相当）
   strongChance: [0.155, 0.165, 0.175, 0.185, 0.195, 0.205], // チャンス目のうち強チャンス目の割合（強B相当の設定差）
   czBase: [0.275, 0.275, 0.275, 0.275, 0.28, 0.28],        // スクワッドバトル基本勝率（+弾痕）
   czRev: [0.016, 0.055, 0.027, 0.10, 0.039, 0.12],   // 逆転抽選
   theEnd: [1 / 20177.5, 1 / 17000, 1 / 15000, 1 / 12000, 1 / 11000, 1 / 9000], // 確定CZ（ラストショット）
   epRate: [0.14, 0.15, 0.15, 0.17, 0.17, 0.20],        // CZ失敗時の一騎討ち突入率
-  scBase: [0.275, 0.275, 0.28, 0.285, 0.29, 0.295],        // ターゲットチャンス基本勝率（+ポイント）
-  cont: [0.060, 0.065, 0.066, 0.077, 0.095, 0.105],    // AT終了時のセット継続
-  ura: [0.02, 0.02, 0.025, 0.03, 0.035, 0.04],           // 裏継続モード移行（AT初当たり時）
-  pbBase: [0.18, 0.18, 0.185, 0.19, 0.19, 0.19],        // ファントムバトル基本勝率（+ポイント）
+  scBase: [0.295, 0.295, 0.30, 0.305, 0.31, 0.315],        // ターゲットチャンス基本勝率（+ポイント）
+  cont: [0.060, 0.065, 0.066, 0.077, 0.085, 0.090],    // AT終了時のセット継続
+  ura: [0.02, 0.02, 0.025, 0.03, 0.03, 0.035],           // 裏継続モード移行（AT初当たり時）
+  pbBase: [0.27, 0.27, 0.275, 0.28, 0.28, 0.28],        // ファントムバトル基本勝率（+ポイント）
   blade: [0.050, 0.052, 0.054, 0.059, 0.070, 0.085],   // 上位CZ勝利時のブレイドエンド選択率
-  pullback: [1 / 700, 1 / 680, 1 / 650, 1 / 600, 1 / 560, 1 / 500], // 引き戻し（毎ゲーム全役）
+  pullback: [1 / 1100, 1 / 1050, 1 / 1000, 1 / 950, 1 / 900, 1 / 800], // 引き戻し（毎ゲーム全役）
 };
 
 const PTS: Record<Role, number> = { NONE: 0, RP: 4, BELL_1: 8, BELL_2: 8, BELL_3: 8, BELL_CMN: 14, CH_W: 25, CR: 25, CHANCE: 35, CH_S: 100 };
@@ -121,9 +121,9 @@ export type Act =
   | { t: 'GOAL'; n: number; lcd: LcdMode } | { t: 'CZ'; why: string } | { t: 'CHG' } | { t: 'CHARGE'; n: number; per?: number }
   | { t: 'AT_WIN'; why: string } | { t: 'HIGH' } | { t: 'BULLET'; full: boolean }
   | { t: 'CZ_RESULT'; win: boolean; rev: boolean } | { t: 'THE_END' } | { t: 'EP' }
-  | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number }
+  | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind }
   | { t: 'ADD'; n: number; kind?: 'BREAK' | 'BIG'; per?: number; sv?: number } | { t: 'AT_HIGH' } | { t: 'SP'; kind: SpKind }
-  | { t: 'PB_RESULT'; win: boolean; kind: SpKind } | { t: 'FREEZE' } | { t: 'PULLBACK' }
+  | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
   | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' };
 
 export interface Decision {
@@ -244,7 +244,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   else if (mode === 'NORMAL') {
     let r: Act | null = null;
     if (st.pullback > 0) {
-      const p = st.pullback <= 1 && (weak || strong) ? 1 : role === 'BELL_CMN' ? 1 / 60 : strong ? 0.25 : weak ? 0.03 : GSET.pullback[si];
+      const p = st.pullback <= 1 && (weak || strong) ? 1 : role === 'BELL_CMN' ? 1 / 120 : strong ? 0.25 : weak ? 0.02 : GSET.pullback[si];
       if (rng() < p) r = { t: 'PULLBACK' };
     }
     if (!r && st.sinceHit + 1 >= AT_CEIL) r = { t: 'AT_WIN', why: '天井' };
@@ -303,7 +303,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     else if (st.atG + 1 >= st.scAt) acts.push({ t: 'SC', why: 'ゲーム数' });
     else {
       if (weak && st.atHigh <= 0 && rng() < 0.402) acts.push({ t: 'AT_HIGH' });
-      if ((weak && rng() < 0.5) || strong) acts.push({ t: 'ADD', n: pick(rng, [[20, 55], [30, 30], [50, 12], [100, 3]]) });
+      if ((weak && rng() < 0.4) || strong) acts.push({ t: 'ADD', n: pick(rng, [[20, 55], [30, 30], [50, 12], [100, 3]]) });
       else if (rng() < 1 / 2000) acts.push({ t: 'ADD', n: pick(rng, [[200, 70], [300, 25], [500, 5]]), kind: 'BREAK' });
       else if (isBell(role) && rng() < 1 / 400) acts.push({ t: 'ADD', n: 20 });
     }
@@ -314,17 +314,20 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       circles = makeCircles(rng, role, true, n, Math.floor(rng() * Math.min(3, n + 1)), rng() < 0.03 ? 1 : 0);
     }
     if (left <= 1) {
-      const pts = (mode === 'SC' ? st.scPts : st.pbPts) + PTS[role] + (circles ? circles.hits.length * 25 + circles.sevens.length * 200 : 0);
+      // ジャッジG: 勝敗は全停止後に実際のサークル着地で確定する（applyStops）。
+      // ここでは乱数 u と基本勝率 b を決めておき、win は「着地なしでも勝ち」の下限（演出用）。
+      const pts0 = (mode === 'SC' ? st.scPts : st.pbPts) + PTS[role];
+      const u = strong ? 0 : rng();
       if (mode === 'SC') {
-        const win = strong || rng() < Math.min(0.95, GSET.scBase[si] + pts * BTL_RATE);
-        const sev = !!circles?.sevens.length;
-        const reward = !win ? 'COIN' : pick<'COIN' | SpKind>(rng, sev ? [['NB', 60], ['WP', 40]] : [['COIN', 88], ['NB', 10], ['WP', 2]]);
-        const n = win && reward === 'COIN' ? pick(rng, [[20, 45], [30, 30], [50, 17], [100, 8]]) : 0;
-        acts.push({ t: 'SC_RESULT', win, reward, n });
+        const b = GSET.scBase[si];
+        const reward = pick<'COIN' | SpKind>(rng, [['COIN', 88], ['NB', 10], ['WP', 2]]);
+        const rs = pick<SpKind>(rng, [['NB', 60], ['WP', 40]]);
+        const n = pick(rng, [[20, 45], [30, 30], [50, 17], [100, 8]]);
+        acts.push({ t: 'SC_RESULT', win: u < Math.min(0.95, b + pts0 * BTL_RATE), reward, n, u, b, rs });
       } else {
-        const base = GSET.pbBase[si] + (st.ultima ? 0.3 : 0);
-        const win = strong || rng() < Math.min(0.95, base + pts * BTL_RATE);
-        acts.push({ t: 'PB_RESULT', win, kind: win && (st.ultima && rng() < 0.08 || rng() < GSET.blade[si]) ? 'BE' : 'UNB' });
+        const b = GSET.pbBase[si] + (st.ultima ? 0.3 : 0);
+        const kind: SpKind = (st.ultima && rng() < 0.08) || rng() < GSET.blade[si] ? 'BE' : 'UNB';
+        acts.push({ t: 'PB_RESULT', win: u < Math.min(0.95, b + pts0 * BTL_RATE), kind, u, b });
       }
     }
   } else if (mode === 'LAC') {
@@ -350,9 +353,9 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     }
   } else if (mode === 'UAT') {
     if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
-    else if (strong && rng() < 0.6) acts.push({ t: 'ADD', n: pick(rng, [[100, 45], [200, 35], [300, 15], [500, 5]]) });
-    else if (weak && rng() < 0.3) acts.push({ t: 'ADD', n: pick(rng, [[100, 70], [150, 20], [200, 10]]) });
-    else if (isBell(role) && rng() < 1 / 500) acts.push({ t: 'ADD', n: 100 });
+    else if (strong && rng() < 0.8) acts.push({ t: 'ADD', n: pick(rng, [[100, 40], [200, 35], [300, 17], [500, 8]]) });
+    else if (weak && rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[100, 65], [150, 22], [200, 13]]) });
+    else if (isBell(role) && rng() < 1 / 250) acts.push({ t: 'ADD', n: 100 });
   }
 
   const navi = inChain && PUSH_BELL[role] !== undefined ? PUSH_BELL[role]! : null;
@@ -382,6 +385,14 @@ const END_SCREENS: [string, number, number][] = [
   ['s2', 2, 4], ['s3', 3, 3], ['s4', 4, 2], ['s6', 6, 1.5],
 ];
 const TROPHIES: ['bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow', number][] = [['bronze', 2], ['silver', 3], ['gold', 4], ['bolt', 5], ['rainbow', 6]];
+
+/** ターゲットチャンスのジャッジ: 実際の着地を含むポイントで勝敗、7着地なら特化ゾーン */
+function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, pts: number, sev: boolean) {
+  if (r.u === undefined) return r;
+  const win = r.win || r.u < Math.min(0.95, (r.b ?? 0) + pts * BTL_RATE);
+  const reward: 'COIN' | SpKind = !win ? 'COIN' : sev && r.rs ? r.rs : r.reward;
+  return { ...r, win, reward, n: win && reward === 'COIN' ? r.n : 0 };
+}
 
 export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, setting = 1): SettleResult {
   const ev = evaluate(stops, IRON_REELS);
@@ -521,7 +532,8 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
     case 'SC': {
       s.atG++; s.scLeft--;
       s.scPts += PTS[d.role] + circ.hits.length * 25;
-      const r = has('SC_RESULT');
+      const r0 = has('SC_RESULT');
+      const r = r0 && scJudge(r0, s.scPts, circ.sevens.length > 0);
       if (s.scLeft <= 0 && r) {
         s.atG = 0; s.scAt = pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
         s.mode = 'AT';
@@ -558,7 +570,8 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng, 
     case 'PB': {
       s.pbLeft--;
       s.pbPts += PTS[d.role] + circ.hits.length * 25 + circ.sevens.length * 200;
-      const r = has('PB_RESULT');
+      const r0 = has('PB_RESULT');
+      const r = r0 && { ...r0, win: r0.u === undefined ? r0.win : r0.win || r0.u < Math.min(0.95, (r0.b ?? 0) + s.pbPts * BTL_RATE) };
       if (s.pbLeft <= 0 && r) {
         events.push({ t: 'PB_END', win: r.win, kind: r.kind });
         if (r.win) startSP(r.kind, 'UATNEW');

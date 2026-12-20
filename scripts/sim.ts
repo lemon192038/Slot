@@ -24,7 +24,7 @@ for (const setting of only) {
   let inC = 0, out = 0;
   const cnt = new Map<string, number>();
   const inc = (k: string, n = 1) => cnt.set(k, (cnt.get(k) ?? 0) + n);
-  let atNet = 0, atG = 0, uatNet = 0, uatG = 0, got = 0, max = 0;
+  let atNet = 0, atG = 0, uatNet = 0, uatG = 0, got = 0, max = 0, hadUat = false;
   for (let g = 0; g < games; g++) {
     // deno-lint-ignore no-explicit-any
     const d: any = model.lever(st, setting, Math.random);
@@ -44,7 +44,15 @@ for (const setting of only) {
     for (const e of r.events) {
       inc(e.t);
       if ((e.t === 'CZ_END' || e.t === 'BTL_END' || e.t === 'SC_END' || e.t === 'PB_END' || e.t === 'LJ_END') && e.win) inc(e.t + '_WIN');
-      if (e.t === 'AT_END') { got += e.got; max = Math.max(max, e.got); if (e.got >= 7000) inc('OVER7000'); }
+      if (e.t === 'UAT_START') hadUat = true;
+      if (e.t === 'AT_START') inc('WHY:' + (e.why ?? '-'));
+      if (e.t === 'AT_END') {
+        got += e.got; max = Math.max(max, e.got);
+        if (e.got >= 2000) inc('OVER2000');
+        if (e.got >= 7000) inc('OVER7000');
+        if (hadUat) { inc('UCHAIN'); inc('UGOT', e.got); if (e.got >= 7000) inc('OVER7000_U'); }
+        hadUat = false;
+      }
       if (e.t === 'BONUS_START') inc(e.kind);
     }
     st = r.state;
@@ -53,5 +61,6 @@ for (const setting of only) {
   const pc = (a: string, b: string) => `${((cnt.get(a) ?? 0) / Math.max(1, cnt.get(b) ?? 0) * 100).toFixed(1)}%`;
   const ends = cnt.get('AT_END') ?? 0;
   console.log(`[${modelId}] 設定${setting}: 機械割 ${(out / inC * 100).toFixed(2)}%  AT初当たり ${f(modelId === 'gun' ? 'AT_END' : 'AT_START')} CZ ${f('CZ_START')} 上位AT ${f('UAT_START')} BIG ${f('BIG')} REG ${f('REG')}`);
-  console.log(`   CZ成功 ${pc('CZ_END_WIN', 'CZ_END')} SC ${pc('SC_END_WIN', 'SC_END')} 上位CZ ${pc('PB_END_WIN', 'PB_END')} バトル ${pc('BTL_END_WIN', 'BTL_END')} 純増 AT ${(atNet / Math.max(1, atG)).toFixed(2)} 上位 ${(uatNet / Math.max(1, uatG)).toFixed(2)}  平均獲得 ${(got / Math.max(1, ends)).toFixed(0)}枚 最大 ${max} 7000枚突破 ${pc('OVER7000', 'AT_END')} EP ${cnt.get('EP_START') ?? 0}`);
+  console.log(`   CZ成功 ${pc('CZ_END_WIN', 'CZ_END')} SC ${pc('SC_END_WIN', 'SC_END')} 上位CZ ${pc('PB_END_WIN', 'PB_END')} バトル ${pc('BTL_END_WIN', 'BTL_END')} 純増 AT ${(atNet / Math.max(1, atG)).toFixed(2)} 上位 ${(uatNet / Math.max(1, uatG)).toFixed(2)}  平均獲得 ${(got / Math.max(1, ends)).toFixed(0)}枚 最大 ${max} 2000枚突破 ${pc('OVER2000', 'AT_END')} 7000枚突破 ${pc('OVER7000', 'AT_END')}（上位AT経由 ${pc('OVER7000_U', 'UCHAIN')} 平均 ${((cnt.get('UGOT') ?? 0) / Math.max(1, cnt.get('UCHAIN') ?? 0)).toFixed(0)}枚 経由率 ${pc('UCHAIN', 'AT_END')}） EP ${cnt.get('EP_START') ?? 0}`);
+  if (process.env.SIM_WHY) console.log('   ' + [...cnt].filter(([k]) => k.startsWith('WHY:')).map(([k, v]) => `${k.slice(4)} 1/${(games / v).toFixed(0)}`).join(' '));
 }

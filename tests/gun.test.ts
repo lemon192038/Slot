@@ -76,6 +76,39 @@ describe('IRON SIGHT 状態遷移', () => {
     const a = { ...r.state, remain: 1 };
     expect(applyStops(a, dec(a, [], 'BELL_1'), BELL, zero).state.mode).toBe('PB');
   });
+  it('ジャッジGの勝敗は実際のサークル着地で決まる（レバー時は下限のみ）', () => {
+    const L = IRON_REELS.len;
+    // ハズレ目のうち、あるマスにバレットが止まっている停止形と、そのマスにバレット/7が無い停止形
+    let hitStops: number[] = [], cell = -1;
+    for (let a = 0; a < L && cell < 0; a++) for (let b = 0; b < L && cell < 0; b++) for (let c = 0; c < L && cell < 0; c++) {
+      if (evaluate([a, b, c], IRON_REELS).wins.length) continue;
+      const r = circleResult([a, b, c], [0, 1, 2, 3, 4, 5], IRON_REELS);
+      if (r.hits.length && !r.sevens.length) { hitStops = [a, b, c]; cell = r.hits[0]; }
+    }
+    let miss: number[] = [];
+    for (let a = 0; a < L && !miss.length; a++) for (let b = 0; b < L && !miss.length; b++) for (let c = 0; c < L && !miss.length; c++) {
+      if (evaluate([a, b, c], IRON_REELS).wins.length) continue;
+      const r = circleResult([a, b, c], [cell], IRON_REELS);
+      if (!r.hits.length && !r.sevens.length) miss = [a, b, c];
+    }
+    const st = base({ mode: 'SC', scLeft: 1, remain: 100, wins: 0 });
+    const circles = { cells: [cell], hits: [cell], sevens: [], red: false };
+    const act = { t: 'SC_RESULT' as const, win: false, reward: 'COIN' as const, n: 30, u: 0.3001, b: 0.3, rs: 'NB' as const };
+    const won = applyStops(st, dec(st, [act], 'NONE', { circles }), hitStops, zero);
+    expect(won.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true, n: 30 });
+    const lost = applyStops(st, dec(st, [act], 'NONE', { circles }), miss, zero);
+    expect(lost.events.find(e => e.t === 'SC_END')).toMatchObject({ win: false });
+  });
+  it('レバー時の win が真なら着地に関係なく勝ち（演出の先告知は嘘にならない）', () => {
+    for (let i = 0; i < 300; i++) {
+      const st = base({ mode: 'SC', scLeft: 1, remain: 100, scPts: Math.floor(Math.random() * 200) });
+      const d = lever(st, 1, Math.random);
+      const r0 = d.acts.find(a => a.t === 'SC_RESULT') as { win: boolean } | undefined;
+      if (!r0?.win) continue;
+      const r = applyStops(st, d, NO_WIN, Math.random);
+      expect(r.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true });
+    }
+  });
   it('上位CZ勝利で特化→上位AT、上位AT差枚消化で再び上位CZ', () => {
     const st = base({ mode: 'PB', pbLeft: 1 });
     const sp = applyStops(st, dec(st, [{ t: 'PB_RESULT', win: true, kind: 'UNB' }]), NO_WIN, zero).state;
