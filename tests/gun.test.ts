@@ -101,3 +101,20 @@ describe('IRON SIGHT 状態遷移', () => {
     }
   });
 });
+
+describe('IRON SIGHT CZ前半のサークル', () => {
+  it('前半は毎ゲーム2〜6個出現し、中リール中段(セル3)を必ず含む。後半(ジャッジ)は出ない', () => {
+    let seed = 1; const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 2000; i++) {
+      const left = 1 + (i % CZ_GAMES);
+      const d = lever(base({ mode: 'CZ', czLeft: left }), 1, rng);
+      if (left > CZ_GAMES - 10) {
+        expect(d.circles).not.toBeNull();
+        expect(d.circles!.cells).toContain(3);
+        expect(d.circles!.cells.length).toBeGreaterThanOrEqual(2);
+        expect(d.circles!.cells.length).toBeLessThanOrEqual(6);
+        for (const h of [...d.circles!.hits, ...d.circles!.sevens]) expect(d.circles!.cells).toContain(h);
+      } else expect(d.circles).toBeNull();
+    }
+  });
+});

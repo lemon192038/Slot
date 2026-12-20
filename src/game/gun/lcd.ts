@@ -180,7 +180,7 @@ export class GunLcd {
     const judge = this.hud.czLeft <= 4;
     this.ring(c, 840, 120, judge ? this.hud.czLeft : Math.max(0, this.hud.czLeft - 4), judge ? '#ffd23f' : '#3ad8ff', now);
     this.neonText(c, judge ? 'JUDGE' : 'SQUAD FIGHT', 420, 92, 58, judge ? '#ffd23f' : '#3ad8ff', now);
-    this.label(c, judge ? '弾痕の数でAT当落を告知!' : `前半 残り${Math.max(0, this.hud.czLeft - 4)}G  サークルに弾を撃ち込め!`, 480, 140, 22, '#fff');
+    this.label(c, judge ? '弾痕の数でAT当落を告知!' : `サークル内にバレットで弾痕+1  7・BARなら勝利確定!`, 480, 140, 22, '#fff');
     // 隊員シルエット
     for (let i = 0; i < 4; i++) { c.fillStyle = 'rgba(0,0,0,0.8)'; const x = 220 + i * 170; c.beginPath(); c.arc(x, 300, 26, 0, Math.PI * 2); c.fill(); c.fillRect(x - 30, 326, 60, 110); }
     // 弾痕＝液晶ガラスのヒビ（シアン発光）。CZが進むほど画面がヒビだらけになる

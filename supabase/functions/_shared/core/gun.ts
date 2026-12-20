@@ -112,7 +112,8 @@ export const GSET = {
 
 const PTS: Record<Role, number> = { NONE: 0, RP: 4, BELL_1: 8, BELL_2: 8, BELL_3: 8, BELL_CMN: 14, CH_W: 25, CR: 25, CHANCE: 35, CH_S: 100 };
 const CHARGE_N: Record<Role, number> = { NONE: 2, RP: 3, BELL_1: 5, BELL_2: 5, BELL_3: 5, BELL_CMN: 10, CH_W: 15, CR: 15, CHANCE: 30, CH_S: 50 };
-const CZ_RATE = 0.0022;   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇
+const CZ_RATE = 0.00185;   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇（毎G出現のサークル込みで成功率約55%に調整）
+const CZ_SEVEN_P = 0.0015;   // CZ前半: サークル内ボーナス図柄（勝利確定）   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇
 const BTL_RATE = 0.003;  // ターゲットチャンス／ファントムバトル
 
 export type Tier = 'STRONG' | 'PREMIUM' | null;
@@ -157,6 +158,19 @@ function makeCircles(rng: Rng, n: number, hits: number, sevens = 0, red = false)
   const h = Math.min(hits, cells.length);
   const sv = Math.min(sevens, cells.length - h);
   return { cells, hits: cells.slice(0, h), sevens: cells.slice(h, h + sv), red };
+}
+/** CZ前半のサークル: 中段中リール(セル3)は必ず含む。命中はサークル毎に抽選（中段中は約25%）、レア役で命中しやすい */
+function czCircles(rng: Rng, n: number, role: Role, tier: Tier): Circles {
+  const pool = (n >= 6 ? [0, 1, 2, 4, 5] : [1, 2, 4, 5]);
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const cells = [3, ...pool.slice(0, n - 1)];
+  const bonus = role === 'CH_S' || tier === 'STRONG' ? 0.5 : weakRare(role, tier) ? 0.25 : 0;
+  const hits: number[] = [], sevens: number[] = [];
+  for (const c of cells) {
+    if (rng() < CZ_SEVEN_P + (role === 'CH_S' ? 0.05 : 0)) sevens.push(c);        // ボーナス図柄停止＝勝利確定
+    else if (rng() < (c === 3 ? 0.25 : 0.12) + bonus) hits.push(c);
+  }
+  return { cells, hits, sevens, red: n >= 4 };
 }
 const weakRare = (r: Role, tier: Tier) => r === 'CH_W' || r === 'CR' || (r === 'CHANCE' && tier !== 'STRONG');
 const strongRare = (r: Role, tier: Tier) => r === 'CH_S' || (r === 'CHANCE' && tier === 'STRONG');
@@ -230,12 +244,11 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     }
   } else if (mode === 'CZ') {
     const front = st.czLeft > CZ_GAMES - CZ_FRONT;
-    if (front && rng() < 0.32) {
-      const n = 2 + Math.floor(rng() * 5);
-      const hits = Math.floor(rng() * Math.min(3, n + 1));
-      const seven = rng() < 0.01 ? 1 : 0;
-      circles = makeCircles(rng, n, hits, seven);
-      if (seven) acts.push({ t: 'THE_END' });
+    if (front) {
+      // 前半は毎ゲーム出現（2個が中心、最大6個）。中リール中段のサークルは必ず出る。
+      const n = pick(rng, [[2, 60], [3, 24], [4, 10], [5, 4], [6, 2]]);
+      circles = czCircles(rng, n, role, tier);
+      if (circles.sevens.length) acts.push({ t: 'THE_END' });
     }
     if (st.czLeft <= 1) {
       const pts = st.czPts + PTS[role] + (circles ? circles.hits.length * 20 : 0);
