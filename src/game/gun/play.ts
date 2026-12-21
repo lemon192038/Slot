@@ -303,6 +303,28 @@ export class MachineScreen {
     } else { this.lcd.message('索敵続行中', '#fff', 1200); }
   }
 
+  /** 「銃を引け!」演出: 画面にライフルが現れ、銃口に光が集まる。トリガーで発射 */
+  private pullOn = false;
+  private pullT = 0;
+  private showPullFx(color: 'gold' | 'cyan', kind: 'JUDGE' | 'SCOPE') {
+    const el = this.$('.pull-fx');
+    el.dataset.c = color; el.dataset.k = kind;
+    el.classList.remove('shot', 'out'); void el.offsetWidth; el.classList.add('show');
+    this.pullOn = true; clearTimeout(this.pullT);
+    this.$('.rifle').classList.add('ready');
+    this.lamp(color === 'gold' ? 'gold' : 'cyan', 1800);
+    sound.cutin(); setTimeout(() => this.pullOn && sound.stepup(3), 500);
+  }
+  private hidePullFx(shot: boolean) {
+    if (!this.pullOn) return;
+    this.pullOn = false;
+    const el = this.$('.pull-fx');
+    el.classList.add(shot ? 'shot' : 'out');
+    if (shot) { this.lcd.flash('#fff', 180); this.lcd.shake(14, 350); }
+    clearTimeout(this.pullT);
+    this.pullT = window.setTimeout(() => el.classList.remove('show', 'shot', 'out'), shot ? 700 : 350);
+  }
+
   private toggleAtMenu(force?: boolean) {
     this.atMenu = force ?? !this.atMenu;
     const el = this.$('.at-menu');
@@ -323,6 +345,7 @@ export class MachineScreen {
       this.custom.scope = order[(order.indexOf(this.custom.scope) + 1) % 3]; this.custom.ura = true; this.saveCustom();
       this.renderAtMenu(); this.lcd.message(`スコープカスタム: ${SCOPE_TEXT[this.custom.scope]}`, '#ffd23f', 1400); return;
     }
+    if (this.pullOn) this.hidePullFx(true);
     if (this.ura?.kind === 'SHOOT' && !this.ura.used) {
       this.ura.used = true; r.classList.remove('ready');
       this.lcd.shake(12, 300); this.vibe(80);
@@ -441,7 +464,7 @@ export class MachineScreen {
         const rareRole = ['CH_W', 'CH_S', 'CR', 'CHANCE'].includes(d.role);
         if (scWon || rareRole || r < 0.04) {
           this.ura = { kind: 'SHOOT', win: scWon, used: false };
-          this.lcd.scope(2200); this.lcd.neon('SCOPE', '#ffd23f', 1800, 'トリガーを引け!'); this.$('.rifle').classList.add('ready'); sound.cutin();
+          this.lcd.scope(2200); this.showPullFx(scWon && Math.random() < 0.5 ? 'gold' : 'cyan', 'SCOPE');
         }
       } else if (scWon && r < 0.7) { this.lcd.neon('CHANCE', this.cc('#3aff9a'), 1500, 'ターゲットチャンスの予感…'); this.lamp('green', 1500); sound.cutin(); }
       // 先告知カスタム（抽選結果は変えず、レバーオン時の結果から告知するだけ）
@@ -460,8 +483,7 @@ export class MachineScreen {
           this.lcd.neon('LOCK ON', '#3ad8ff', 1400, '一発告知モード');
         } else {
           // ジャッジゲーム: ライフルが光り「PULL THE TRIGGER」。PUSH=50% / トリガー=80%で勝利を先告知
-          this.lcd.neon('PULL THE TRIGGER', res.win && Math.random() < 0.5 ? '#ffd23f' : '#3ad8ff', 2000, 'ライフルを引け!');
-          this.$('.rifle').classList.add('ready');
+          this.showPullFx(res.win && Math.random() < 0.5 ? 'gold' : 'cyan', 'JUDGE');
           if (isSC) this.ura = { kind: 'JUDGE', win: res.win, used: false };
           if (res.win && Math.random() < 0.4) this.reels.setFlash('rainbow', 800);
         }
@@ -498,7 +520,7 @@ export class MachineScreen {
     sound.reelHumStop();
     this.lcd.naviOrder = null;
     this.lcd.aimText = null;
-    this.$('.rifle').classList.remove('ready');
+    this.$('.rifle').classList.remove('ready'); this.hidePullFx(false);
     this.setStopLamps();
     let res;
     for (let attempt = 0; ; attempt++) {
@@ -832,6 +854,12 @@ const RIFLE_SVG = `<svg viewBox="0 0 120 420" xmlns="http://www.w3.org/2000/svg"
   <circle cx="41" cy="238" r="2.4" fill="url(#rfMetal)" stroke="#000" stroke-opacity=".6"/>
 </svg>`;
 
+/** 「銃を引け!」演出のDOM（ライフルはID衝突を避けて別IDに置換） */
+const PULL_FX = `<div class="pull-fx"><div class="pf-dim"></div><div class="pf-beam"></div>
+  <div class="pf-gun">${RIFLE_SVG.replace(/rf([A-Z])/g, 'pf$1')}</div>
+  <div class="pf-charge">${Array.from({ length: 14 }, (_, i) => `<i style="--a:${Math.round(i * 360 / 14)}deg;--d:${(i % 5) * 0.12}s"></i>`).join('')}<b></b></div>
+  <div class="pf-text"><span>銃を引け!</span><small>PULL THE TRIGGER</small></div></div>`;
+
 const TEMPLATE = (label: string) => `
 <div class="cabinet-holder">
  <div class="cabinet" data-mode="NORMAL">
@@ -847,7 +875,7 @@ const TEMPLATE = (label: string) => `
     <div class="side-l"><div class="b-lamp" title="バレットランプ"></div><div class="trophy" title="トロフィー"></div><div class="item-box" title="示唆アイテム"><i></i><label>ITEM</label></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
     <div class="screen">
       <i class="led l"></i><i class="led r"></i>
-      <canvas class="lcd"></canvas><div class="at-menu"></div>
+      <canvas class="lcd"></canvas><div class="at-menu"></div>${PULL_FX}
       <div class="infobar"><span class="ib-l"></span><span class="ib-r"></span></div>
       <div class="reel-window"><canvas class="reels"></canvas><canvas class="reel-ov"></canvas></div>
     </div>

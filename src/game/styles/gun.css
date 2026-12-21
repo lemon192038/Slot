@@ -211,3 +211,48 @@
 .m-gun .at-menu h4 { margin: 0 0 6px; font: 900 16px sans-serif; letter-spacing: .3em; color: #ffcf80; }
 .m-gun .at-menu p { margin: 4px 0; font-size: 15px; } .m-gun .at-menu b { color: #ffd23f; }
 .m-gun .at-menu small { color: #aab; font-size: 11px; }
+/* ===== 「銃を引け!」演出 ===== */
+.m-gun .pull-fx { position: absolute; left: 0; top: 0; width: 100%; height: 400px; pointer-events: none; z-index: 4; display: none; overflow: hidden; --pc: #3ad8ff; --pc2: #b8f4ff; }
+.m-gun .pull-fx[data-c="gold"] { --pc: #ffb020; --pc2: #fff2b0; }
+.m-gun .pull-fx.show { display: block; }
+.m-gun .pf-dim { position: absolute; inset: 0; background: radial-gradient(ellipse at 35% 45%, rgba(0,0,0,.15) 10%, rgba(0,0,0,.78) 70%); animation: pf-fade .3s ease-out both; }
+/* ライフル: 右から滑り込み（銃口は左）、構えて静止、わずかに呼吸 */
+.m-gun .pf-gun { position: absolute; left: 57%; top: 46%; width: 128px; height: 468px; margin: -234px 0 0 -64px; filter: drop-shadow(0 14px 14px rgba(0,0,0,.8));
+  animation: pf-in .45s cubic-bezier(.2,.9,.3,1.15) both, pf-breath 1.6s ease-in-out .45s infinite; }
+.m-gun .pf-gun svg { width: 100%; height: 100%; overflow: visible; }
+@keyframes pf-in { from { transform: translateX(520px) rotate(-90deg) scale(.8); opacity: 0; } to { transform: rotate(-90deg); opacity: 1; } }
+@keyframes pf-breath { 50% { transform: translateY(-3px) rotate(-90.6deg); } 0%, 100% { transform: rotate(-90deg); } }
+/* 銃口に集まる光 */
+.m-gun .pf-charge { position: absolute; left: calc(57% - 246px); top: 46%; width: 0; height: 0; }
+.m-gun .pf-charge b { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 18%, var(--pc2) 32%, var(--pc) 55%, transparent 72%);
+  box-shadow: 0 0 30px 10px var(--pc); animation: pf-orb 1.4s ease-in .35s both, pf-pulse .25s ease-in-out 1.75s infinite alternate; }
+@keyframes pf-orb { from { transform: scale(.05); opacity: 0; } 20% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes pf-pulse { to { transform: scale(1.18); filter: brightness(1.4); } }
+.m-gun .pf-charge i { position: absolute; left: -3px; top: -3px; width: 6px; height: 22px; border-radius: 3px;
+  background: linear-gradient(var(--pc2), var(--pc), transparent); box-shadow: 0 0 8px var(--pc);
+  transform: rotate(var(--a)) translateY(-150px); opacity: 0; animation: pf-gather .9s ease-in calc(.3s + var(--d)) infinite; }
+@keyframes pf-gather { 0% { transform: rotate(var(--a)) translateY(-160px) scaleY(1.4); opacity: 0; } 25% { opacity: 1; } 100% { transform: rotate(var(--a)) translateY(-14px) scaleY(.4); opacity: 0; } }
+/* テキスト */
+.m-gun .pf-text { position: absolute; left: 0; right: 0; bottom: 46px; text-align: center; animation: pf-text .4s cubic-bezier(.2,1.4,.4,1) .35s both; }
+.m-gun .pf-text span { display: inline-block; font: 900 62px/1 "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; font-style: italic; letter-spacing: .04em;
+  color: #fff; -webkit-text-stroke: 2px #1a0c00; paint-order: stroke fill;
+  background: linear-gradient(180deg, #fff 0%, var(--pc2) 40%, var(--pc) 62%, #7a3a00 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 10px var(--pc)) drop-shadow(0 4px 0 #000); animation: pf-blink .5s ease-in-out .8s infinite alternate; }
+.m-gun .pf-text small { display: block; margin-top: 6px; font: 800 15px/1 sans-serif; letter-spacing: .45em; color: var(--pc2); text-shadow: 0 0 8px var(--pc); }
+@keyframes pf-text { from { transform: scale(2.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pf-blink { to { transform: scale(1.06); filter: drop-shadow(0 0 22px var(--pc)) drop-shadow(0 4px 0 #000); } }
+@keyframes pf-fade { from { opacity: 0; } }
+/* 発射: 光弾が左へ飛び、銃が反動、全体が抜ける */
+.m-gun .pf-beam { position: absolute; left: 0; top: 46%; height: 26px; margin-top: -13px; width: calc(57% - 246px); opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--pc) 30%, #fff 85%); box-shadow: 0 0 24px 8px var(--pc); border-radius: 13px; transform-origin: right center; }
+.m-gun .pull-fx.shot .pf-beam { animation: pf-beam .45s ease-out both; }
+@keyframes pf-beam { 0% { opacity: 1; transform: scaleX(.1); } 30% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1) scaleY(.2); } }
+.m-gun .pull-fx.shot .pf-charge b { animation: pf-burst .35s ease-out both; }
+@keyframes pf-burst { 0% { transform: scale(1.2); } 40% { transform: scale(3); opacity: 1; } 100% { transform: scale(4); opacity: 0; } }
+.m-gun .pull-fx.shot .pf-charge i { animation: none; opacity: 0; }
+.m-gun .pull-fx.shot .pf-gun { animation: pf-kick .6s ease-out both; }
+@keyframes pf-kick { 0% { transform: rotate(-90deg); } 20% { transform: translateX(40px) rotate(-94deg); } 100% { transform: translateX(560px) rotate(-90deg); opacity: 0; } }
+.m-gun .pull-fx.shot .pf-text, .m-gun .pull-fx.out { animation: pf-out .3s ease-in both; }
+.m-gun .pull-fx.shot .pf-dim { animation: pf-out .6s ease-in .2s both; }
+@keyframes pf-out { to { opacity: 0; } }
