@@ -32,7 +32,8 @@ export function targetsFor(role: Role, flag: Flag, firstReel: number | null, ord
  */
 export function targetsAt(role: Role, flag: Flag, pressed: number[], order: number[] | null = null): WinId[] {
   const first = pressed.length ? pressed[0] : null;
-  const ok = order && PUSH_BELL[role] !== undefined ? pressed.every((r, k) => r === order[k]) : undefined;
+  // order が空配列 = 押し順自由（バレットサークル目押しゲーム）: 押し順ベルもどの順でも揃う
+  const ok = order && PUSH_BELL[role] !== undefined ? (order.length === 0 || pressed.every((r, k) => r === order[k])) : undefined;
   return targetsFor(role, flag, first, ok);
 }
 

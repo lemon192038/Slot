@@ -121,7 +121,7 @@ export const GSET = {
   czRev: [0.016, 0.055, 0.027, 0.10, 0.039, 0.12],   // 逆転抽選
   theEnd: [1 / 20177.5, 1 / 17000, 1 / 15000, 1 / 12000, 1 / 11000, 1 / 9000], // 確定CZ（ラストショット）
   epRate: [0.10, 0.11, 0.11, 0.12, 0.12, 0.14],        // CZ失敗時の一騎討ち突入率
-  scBase: [0.24, 0.22, 0.225, 0.23, 0.245, 0.225],        // ターゲットチャンス: サークル着地なしでの勝率
+  scBase: [0.31, 0.29, 0.295, 0.30, 0.315, 0.295],        // ターゲットチャンス: サークル着地なしでの勝率
   scHit: [0.10, 0.10, 0.105, 0.11, 0.115, 0.12],         // ターゲットチャンス: サークルあたりの「止めてよい」抽選
   cont: [0.060, 0.065, 0.066, 0.077, 0.100, 0.090],    // AT終了時のセット継続
   ura: [0.02, 0.02, 0.025, 0.03, 0.03, 0.035],           // 裏継続モード移行（AT初当たり時）
@@ -198,7 +198,13 @@ export const AIM_AVOID: Record<Role, number[]> = {
   CH_W: [0, 2, 3, 4, 5], CH_S: [1, 2, 3, 4, 5], CR: [0, 1, 2, 4], CHANCE: [0, 1, 4], NONE: [0, 1, 2, 3, 4, 5],
 };
 export const AIM_AVOID_NAVI: Partial<Record<Role, number[]>> = { BELL_1: [0, 1], BELL_2: [0, 1, 2, 3, 4], BELL_3: [0, 1, 4, 5] };
-const avoidable = (role: Role, chain: boolean) => (chain && AIM_AVOID_NAVI[role]) || AIM_AVOID[role];
+/**
+ * AT系でサークルが出るゲームは押し順自由（ナビなし）。押し順ベルはどの押し順でも揃うため停止形の自由度が下がる。
+ * 命中マスは「狙えば約7割」の中段左寄り(2)のみ、7は右中段(5)、外せるマスは 0/1/4（tests/gun.test.ts で検証）。
+ */
+export const AIM_FREE_BELL = { hit: [2], seven: [5], avoid: [0, 1, 4] };
+const freeBell = (role: Role, chain: boolean) => chain && PUSH_BELL[role] !== undefined;
+const avoidable = (role: Role, chain: boolean) => freeBell(role, chain) ? AIM_FREE_BELL.avoid : (chain && AIM_AVOID_NAVI[role]) || AIM_AVOID[role];
 const shuffle = (rng: Rng, a: number[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /**
@@ -210,7 +216,8 @@ function placeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: num
   const pool = shuffle(rng, n >= 6 ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]);
   const cells: number[] = [], hitCells: number[] = [], sevCells: number[] = [];
   const take = (c: number) => { if (!cells.includes(c)) cells.push(c); };
-  const canHit = (c: number) => AIM_HIT[role].includes(c), canSeven = (c: number) => AIM_SEVEN[role].includes(c), canAvoid = (c: number) => avoidable(role, chain).includes(c);
+  const fb = freeBell(role, chain);
+  const canHit = (c: number) => (fb ? AIM_FREE_BELL.hit : AIM_HIT[role]).includes(c), canSeven = (c: number) => (fb ? AIM_FREE_BELL.seven : AIM_SEVEN[role]).includes(c), canAvoid = (c: number) => avoidable(role, chain).includes(c);
   if (must !== null) {
     // 優先マス: 命中予定なら命中に。外せず命中にもできないマス（役の停止形で7が止まりうる）には置かない
     if (sevens > 0 && canSeven(must)) { sevCells.push(must); sevens--; take(must); }
@@ -437,10 +444,12 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     else if (isBell(role) && rng() < 1 / 250) acts.push({ t: 'ADD', n: 100 });
   }
 
-  const navi = inChain && PUSH_BELL[role] !== undefined ? PUSH_BELL[role]! : null;
+  // バレットサークルが出るゲームは押し順ナビなし（押し順自由・バレット目押しに集中できる）
+  const free = inChain && !!circles && PUSH_BELL[role] !== undefined;
+  const navi = !free && inChain && PUSH_BELL[role] !== undefined ? PUSH_BELL[role]! : null;
   // 押し順ナビは変則押しを含む6通り（第1停止は役で決まり、第2・第3停止も指定）
   const rest = [0, 1, 2].filter(x => x !== navi);
-  const order = navi === null ? null : [navi, ...(rng() < 0.5 ? rest : rest.reverse())];
+  const order = free ? [] : navi === null ? null : [navi, ...(rng() < 0.5 ? rest : rest.reverse())];
   return { role, tier, flag: null, newFlag: false, flagAt: false, freeze: freeze || atFreeze, bet: st.replay ? 0 : BET, mode, navi, order, aim: null, circles, acts };
 }
 

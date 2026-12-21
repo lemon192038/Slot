@@ -34,7 +34,7 @@ const landedOn = (r: number, pos: number, c: any) => {
 /** サークルのあるゲームを実際の制御で停止させる */
 // deno-lint-ignore no-explicit-any
 function pressCircle(d: any): number[] {
-  const order: number[] = d.order ?? [0, ...[1, 2].sort(() => Math.random() - 0.5)];
+  const order: number[] = d.order?.length ? d.order : [0, ...[1, 2].sort(() => Math.random() - 0.5)];
   const stopped: (number | null)[] = [null, null, null], pressed: number[] = [];
   for (const r of order) {
     pressed.push(r);

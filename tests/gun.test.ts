@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
+  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   THE_END_HOLES, BLADE_CEIL, drawGoal, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
 import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
@@ -217,8 +217,9 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
       const mode = (['CZ', 'SC', 'PB', 'CHG'] as const)[i % 4];
       const d = lever(base({ mode, czLeft: CZ_GAMES, scLeft: 3, pbLeft: 3, chgLeft: 5, remain: 100 }), 1, rng);
       if (!d.circles) continue;
-      for (const h of d.circles.hits) expect(AIM_HIT[d.role]).toContain(h);
-      for (const s of d.circles.sevens) expect(AIM_SEVEN[d.role]).toContain(s);
+      const fb = d.order?.length === 0;
+      for (const h of d.circles.hits) expect(fb ? AIM_FREE_BELL.hit : AIM_HIT[d.role]).toContain(h);
+      for (const s of d.circles.sevens) expect(fb ? AIM_FREE_BELL.seven : AIM_SEVEN[d.role]).toContain(s);
     }
   });
 });
@@ -271,6 +272,45 @@ describe('IRON SIGHT 目押し・ナビ', () => {
           if (ok) expect(w, `${role} ${order} ${o}`).toContain('BL'); else expect(w, `${role} ${order} ${o}`).not.toContain('BL');
           for (const x of w) expect(['BL']).toContain(x);
         }
+      }
+    }
+  }, 120000);
+  it('バレットサークルのゲームは押し順ナビなし（押し順自由）: 押し順ベルもどの押し順でも揃う（全押し位置）', () => {
+    for (const role of ['BELL_1', 'BELL_2', 'BELL_3'] as const) for (const o of ORDERS) {
+      for (let a = 0; a < L; a++) for (let b = 0; b < L; b += 2) for (let c = 0; c < L; c += 2) {
+        const p = [a, b, c];
+        const w = evaluate(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, { cells: [2, 3, 4, 5], hits: [3, 5], sevens: [] }, []), IRON_REELS).wins;
+        expect(w, `${role} ${o} ${p}`).toContain('BL');
+        for (const x of w) expect(['BL']).toContain(x);
+      }
+    }
+    let seen = 0;
+    for (let i = 0; i < 3000; i++) {
+      const d = lever(base({ mode: 'SC', scLeft: 1 + (i % 5), scCircles: 3, remain: 100 }), 1, Math.random);
+      if (d.circles && PUSH_BELL[d.role] !== undefined) { seen++; expect(d.navi).toBeNull(); expect(d.order).toEqual([]); }
+    }
+    expect(seen).toBeGreaterThan(0);
+  }, 120000);
+  it('押し順自由ゲームの表(AIM_FREE_BELL): 命中マスは60%以上・7マスは85%以上で止められ、外せるマスは90%以上外れる（全押し順）', () => {
+    for (const role of ['BELL_1', 'BELL_2', 'BELL_3'] as const) {
+      for (const [cells, kind, min] of [[AIM_FREE_BELL.hit, 'hit', 0.6], [AIM_FREE_BELL.seven, 'seven', 0.85]] as const) for (const cell of cells) {
+        let ok = 0, n = 0;
+        for (const o of ORDERS) for (let a = 0; a < 20; a += 2) for (let b = 0; b < 20; b += 3) for (let c = 0; c < 20; c += 3) {
+          const p = [a, b, c];
+          const aim = { cells: [cell], hits: kind === 'hit' ? [cell] : [], sevens: kind === 'seven' ? [cell] : [] };
+          const r = circleResult(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, aim, []), [cell], IRON_REELS);
+          ok += kind === 'hit' ? r.hits.length : r.sevens.length; n++;
+        }
+        expect(ok / n, `${kind} ${role} cell${cell}`).toBeGreaterThanOrEqual(min);
+      }
+      for (const cell of AIM_FREE_BELL.avoid) {
+        let bad = 0, n = 0;
+        for (const o of ORDERS) for (let a = 0; a < 20; a += 2) for (let b = 0; b < 20; b += 3) for (let c = 0; c < 20; c += 3) {
+          const p = [a, b, c];
+          const r = circleResult(resolveStops(role, null, o.map(x => ({ reel: x, pos: p[x] })), IRON_REELS, { cells: [cell], hits: [], sevens: [] }, []), [cell], IRON_REELS);
+          bad += r.hits.length + r.sevens.length; n++;
+        }
+        expect(bad / n, `avoid ${role} cell${cell}`).toBeLessThanOrEqual(0.1);
       }
     }
   }, 120000);

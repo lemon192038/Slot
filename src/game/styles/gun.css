@@ -291,3 +291,67 @@
 @keyframes rb-sweep { 0% { opacity: 1; background-position: 100% 0; } 85% { opacity: 1; } 100% { opacity: 0; background-position: 0 0; } }
 /* 虹の全体フラッシュ（blink を虹に） */
 .m-gun .cabinet[data-lamp="rainbow"].blink::after { background: radial-gradient(circle at 50% 35%, rgba(255,255,255,.7), transparent 55%), conic-gradient(from 0deg at 50% 40%, #ff2a2a, #ff9a1a, #ffee2a, #3aff6a, #2ad8ff, #3a6aff, #c03aff, #ff2a2a); opacity: .55; }
+
+/* ===== スナイプ演出（ジャッジGでサークルにバレット停止） ===== */
+.m-gun .snipe-fx { position: absolute; inset: 0; z-index: 80; pointer-events: none; display: none; --c: #7fe6ff; --c2: #1ab8ff; --cy: 420px; }
+.m-gun .snipe-fx[data-c="gold"] { --c: #ffe08a; --c2: #ffb020; }
+.m-gun .snipe-fx.on { display: block; }
+.m-gun .sn-black { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .08s; }
+.m-gun .snipe-fx.on .sn-black { opacity: 1; }
+.m-gun .sn-cv { position: absolute; inset: 0; width: 100%; height: 100%; }
+.m-gun .sn-glow { position: absolute; left: 50%; top: var(--cy); width: 900px; height: 520px; margin: -260px 0 0 -450px; opacity: 0;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--c) 55%, transparent) 0%, color-mix(in srgb, var(--c2) 18%, transparent) 38%, transparent 70%);
+  transform: scale(.3); transition: opacity 1.2s ease-out, transform 1.6s ease-out; }
+.m-gun .snipe-fx.reveal .sn-glow { opacity: .9; transform: scale(1); }
+.m-gun .sn-stage { position: absolute; left: 0; right: 0; top: calc(var(--cy) - 123px); height: 246px; perspective: 1400px; }
+.m-gun .sn-cam { position: relative; width: 820px; height: 246px; margin: 0 auto; transform-origin: 50% 50%;
+  transition: transform .42s cubic-bezier(.7, 0, .2, 1); }
+.m-gun .sn-svg { display: block; width: 100%; height: 100%; overflow: visible; clip-path: circle(0% at 50% 50%);
+  filter: brightness(.1) contrast(1.3) drop-shadow(0 0 0 transparent);
+  transition: clip-path 1.5s cubic-bezier(.3, .6, .2, 1), filter 1.9s ease-out; }
+.m-gun .snipe-fx.reveal .sn-svg { clip-path: circle(75% at 50% 50%);
+  filter: brightness(1.06) contrast(1.12) drop-shadow(0 -2px 6px color-mix(in srgb, var(--c) 70%, transparent)) drop-shadow(0 0 22px color-mix(in srgb, var(--c2) 45%, transparent)); }
+.m-gun .snipe-fx.reveal .sn-cam { animation: sn-push 2.2s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes sn-push { from { transform: scale(.86) rotateY(-16deg) rotateX(6deg); } to { transform: scale(1) rotateY(0) rotateX(0); } }
+/* 照明が走る光沢（SVG内で銃のシルエットにマスク） */
+.m-gun .sn-sheen { opacity: 0; transform-box: view-box; transform: skewX(-18deg); }
+.m-gun .snipe-fx.reveal .sn-sheen { animation: sn-sheen 1.3s ease-in-out .9s both; }
+@keyframes sn-sheen { 0% { opacity: .9; transform: translateX(0) skewX(-18deg); } 100% { opacity: .9; transform: translateX(1500px) skewX(-18deg); } }
+.m-gun .snipe-fx.fire .sn-glow { opacity: .35; transition-duration: .3s; }
+/* 発射!: 横スライドで引き金に寄る */
+.m-gun .snipe-fx.fire .sn-cam { animation: none; transform: translate(-440px, -76px) scale(2.3); }
+.m-gun .sn-trig { transform-box: view-box; transform-origin: 730px 170px; transition: transform .16s cubic-bezier(.6, 0, .4, 1); }
+.m-gun .snipe-fx.pull .sn-trig { transform: rotate(-24deg); }
+.m-gun .sn-text { position: absolute; left: 0; right: 0; top: calc(var(--cy) - 360px); text-align: center; opacity: 0; transform: scale(2.6); }
+.m-gun .sn-text span { display: block; font: 900 150px/1 'Hiragino Kaku Gothic StdN', 'Noto Sans JP', sans-serif; font-style: italic; letter-spacing: .04em;
+  background: linear-gradient(180deg, #fff 0%, #fff 40%, var(--c) 62%, var(--c2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: 3px #0b1620; filter: drop-shadow(0 0 18px var(--c)) drop-shadow(0 6px 0 #000); }
+.m-gun .sn-text small { display: block; margin-top: 6px; font: 800 30px/1 sans-serif; letter-spacing: .6em; color: #fff; text-shadow: 0 0 12px var(--c); }
+.m-gun .snipe-fx.fire .sn-text { animation: sn-slam .5s cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes sn-slam { 0% { opacity: 0; transform: scale(2.6) skewX(-12deg); } 60% { opacity: 1; transform: scale(.94) skewX(-6deg); } 100% { opacity: 1; transform: scale(1) skewX(-6deg); } }
+/* 発砲: 銃口側へスライドバック＋反動・マズルフラッシュ・スナイプ弾 */
+.m-gun .snipe-fx.shot .sn-cam { transition-duration: .2s; transform: translate(300px, 0) scale(1.15); }
+.m-gun .snipe-fx.shot .sn-stage { animation: sn-shake .45s linear both; }
+@keyframes sn-shake { 0%, 100% { transform: none; } 15% { transform: translate(14px, -6px) rotate(-1.2deg); } 35% { transform: translate(-9px, 4px) rotate(.6deg); } 60% { transform: translate(5px, -2px); } 80% { transform: translate(-2px, 1px); } }
+.m-gun .sn-flash { position: absolute; left: 1%; top: 46.7%; width: 0; height: 0; }
+.m-gun .sn-flash::before, .m-gun .sn-flash::after { content: ''; position: absolute; left: -150px; top: -60px; width: 200px; height: 120px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(ellipse at 75% 50%, #fff 0%, #fff6c8 18%, #ffb020 38%, rgba(255,80,0,.5) 60%, transparent 72%); }
+.m-gun .sn-flash::after { left: -40px; top: -110px; width: 80px; height: 220px; background: radial-gradient(ellipse, #fff 0%, #ffd060 30%, transparent 70%); }
+.m-gun .snipe-fx.shot .sn-flash::before { animation: sn-muzzle .32s ease-out both; }
+.m-gun .snipe-fx.shot .sn-flash::after { animation: sn-muzzle .22s ease-out both; }
+@keyframes sn-muzzle { 0% { opacity: 1; transform: scale(.4); } 30% { opacity: 1; transform: scale(1.25); } 100% { opacity: 0; transform: scale(1.6); } }
+.m-gun .sn-trail { position: absolute; left: 0; right: 0; top: calc(var(--cy) - 9px); height: 0; }
+.m-gun .sn-trail::before { content: ''; position: absolute; left: 0; width: 268px; top: -4px; height: 8px; border-radius: 4px; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c) 80%, transparent) 40%, #fff); box-shadow: 0 0 16px var(--c); transform-origin: 100% 50%; }
+.m-gun .sn-trail i { position: absolute; left: 230px; top: -14px; width: 200px; height: 28px; border-radius: 50%; opacity: 0;
+  background: radial-gradient(ellipse at 15% 50%, #fff 0%, var(--c) 35%, transparent 70%); filter: drop-shadow(0 0 12px var(--c)); }
+.m-gun .snipe-fx.shot .sn-trail::before { animation: sn-tracer .5s ease-out both; }
+.m-gun .snipe-fx.shot .sn-trail i { animation: sn-round .26s cubic-bezier(.5, 0, 1, 1) both; }
+@keyframes sn-tracer { 0% { opacity: 1; transform: scaleX(0); } 40% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+@keyframes sn-round { 0% { opacity: 1; transform: translateX(0) scaleX(.5); } 100% { opacity: 1; transform: translateX(-640px) scaleX(2.6); } }
+.m-gun .snipe-fx.shot .sn-text { animation: sn-text-out .4s ease-in both; }
+@keyframes sn-text-out { from { opacity: 1; transform: scale(1) skewX(-6deg); } to { opacity: 0; transform: scale(1.4) skewX(-6deg); } }
+.m-gun .sn-white { position: absolute; inset: 0; background: #fff; opacity: 0; }
+.m-gun .snipe-fx.white .sn-white { animation: sn-white .42s ease-out both; }
+@keyframes sn-white { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+.m-gun .snipe-fx.white .sn-black, .m-gun .snipe-fx.white .sn-cv, .m-gun .snipe-fx.white .sn-stage, .m-gun .snipe-fx.white .sn-glow { opacity: 0; transition: opacity .3s .1s; }

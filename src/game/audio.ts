@@ -156,6 +156,15 @@ export class Sound {
   /** カットイン: ワッシュ（フィルタースイープ）＋低音の衝撃＋ブラス和音 */
   cutin() { this.noise(0.5, 0.35, 0, 300, 0.7, 5000, 'bandpass', 0.3); this.boom(0.55, 0.08); this.chord([220, 277, 330, 440], 0.6, 0.08, 0.08, 0.4, 2000); }
   hit() { this.boom(0.75, 0, 1.2); this.noise(0.25, 0.2, 0, 2500, 0.6, 400, 'bandpass', 0.4); }
+  /** スナイプ演出: 暗転のドン（低い一撃） */
+  snipeDark() { this.boom(0.55, 0, 0.5); this.tone(55, 0.9, { type: 'sine', vol: 0.3, slide: 0.7 }); }
+  /** スナイプ演出: 狙撃の発砲（破裂音＋低音の衝撃＋飛翔音＋長い残響） */
+  snipeShot() {
+    this.noise(0.09, 0.6, 0, 3500, 0.7, 0, 'highpass', 0.6);
+    this.boom(1.0, 0, 1.6);
+    this.tone(70, 1.2, { type: 'sine', vol: 0.4, slide: 0.5, wet: 0.5 });
+    this.noise(0.7, 0.18, 0.05, 1200, 0.9, 6000, 'bandpass', 0.5);
+  }
   add() { [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.3, { type: 'triangle', vol: 0.12, when: i * 0.06, wet: 0.4, pan: (i - 1.5) * 0.3 })); this.boom(0.3, 0, 0.5); }
   premium() { this.riser(2.4); this.tone(55, 2.6, { type: 'sawtooth', vol: 0.25, slide: 0.6, cutoff: 400 }); this.boom(0.8, 2.4, 1.6); }
   fanfare(kind: 'big' | 'at' | 'uat' | 'reg' | 'small' = 'at') {

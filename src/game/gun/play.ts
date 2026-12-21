@@ -5,6 +5,7 @@ import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
 import { GunLcd } from './lcd.ts';
+import { playSnipe, SNIPE_FX } from './sniper.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
 import '../styles/gun.css';
@@ -591,8 +592,8 @@ export class MachineScreen {
       this.judge = null;
       if (landed) {
         this.phase = 'fx';
-        this.lcd.stamp(this.circles!.sevens.length ? '7 HIT!!' : 'BULLET IN!', '#ffe0a0', 900); await sleep(700);
-        await this.waitShot(gold);
+        this.lcd.stamp(this.circles!.sevens.length ? '7 HIT!!' : 'BULLET IN!', '#ffe0a0', 900); await sleep(650);
+        await playSnipe(this.$('.cabinet'), this.$('.screen'), gold, p => this.vibe(p));
       }
     }
     if (['CH_S', 'CHANCE', 'CR', 'CH_W'].includes(d.role) && ['NORMAL', 'CHG', 'CZ', 'EP'].includes(prev)) {
@@ -919,6 +920,7 @@ const TEMPLATE = (label: string) => `
     </div>
     <button class="rifle" aria-label="ライフルギミック">${RIFLE_SVG}</button>
   </div>
+  ${SNIPE_FX}
   <div class="data"></div>
   <div class="panel">
     <div class="seg"><label>CREDIT</label><span class="seg-credit">0</span></div>
@@ -948,7 +950,7 @@ const TEMPLATE = (label: string) => `
     <h3>ゲームフロー</h3>
     <p><b>通常時</b>: 液晶ゲーム数モード（通常A〜D・天国）のチャンスゾーン到達でCZ。強チェリー、弾丸カウンター（斜めベル7個）でもCZ抽選。レア役で「ガンチャージ」（液晶G数加算）。</p>
     <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現。サークル内にバレットで弾痕＋1（1個あたり期待度約10%）、7・BAR停止か弾痕10個で「LAST SHOT」（勝利確定・前半＋5G、ターゲットチャンスのストック抽選）。リプレイ時は中リール上段にボーナス図柄が止まるため、そこにサークルが出れば確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
-    <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。1〜4G目の小役でサークルを貯め、最終Gに貯めた数だけサークルが出現。最終Gは「サークルに止めろ!」→サークル内にバレット/7を目押しで止めると「撃ち抜け!」→トリガー（T）かPUSHで発射して勝利（6秒で自動発射）（強レア役は勝利濃厚、7なら特化ゾーン）。勝利時は基本100枚（〜300枚）上乗せ。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
+    <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。1〜4G目の小役でサークルを貯め、最終Gに貯めた数だけサークルが出現。最終Gは「サークルに止めろ!」→サークル内にバレット/7を目押しで止めると、台ごと暗転→光が集まり狙撃銃が出現→「発射!」でスナイプ弾が飛んで勝利。サークルが出るゲームは押し順ナビなし（押し順自由・バレットの目押しに集中できる）（強レア役は勝利濃厚、7なら特化ゾーン）。勝利時は基本100枚（〜300枚）上乗せ。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
     <p><b>上位CZ ファントムバトル</b>(約50%): 勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
     <p>裏ボタン: ①ターゲットチャンスのジャッジ（最終G）でレバーオン後にPUSH（P）を押すと勝利時50%、ライフルのトリガー（T）を引くと勝利時80%で台左のバレットランプが光ります（1ゲーム1回）。②ターゲットチャンス突入画面でPUSHを押すと「一発告知」モードに切替（勝利ならジャッジのレバーオンで点灯。もう一度押すと通常に戻る）。③AT中にPUSHでメニューを開き、トリガーを引くとスコープカスタムを切替: カスタムなし → ランプモード（当選をランプでひっそり告知）→ SHOOTINGモード（レア役や当選時にスコープ演出、トリガーを引いて「TARGET CHANCE」が出れば当選濃厚）。④通常時の司令塔・前線基地ステージでは、第2停止までにPUSHでランプが光ればCZ当選濃厚。一度使った裏設定は⚙カスタムでも変更できます。告知は見た目だけで抽選結果は変わりません。</p>
     <p>特殊モード（内部・非表示）: ブレード＝液晶天井が最大500G / チャーム＝CZ当選の一部がAT直撃 / スナイプ＝AT中は常にターゲットチャンス高確 / リーパー＝AT中1戦目が強敵（撃破で上位CZ権利）。どれかに滞在していれば機械割100%超。CZ失敗時やAT終了時に台左の「ITEM」に示唆アイテムが出ます（ビームブレード・VRゴーグル・ロングライフル・黒いハンドガン・バギー＝いずれか）。色は 青＜緑（約50%）＜赤（濃厚）。最後のアイテムは⚙カスタム画面でも確認できます。通常時のリプレイ強フラッシュはリーパー濃厚。引き戻し区間ではスナイプ・リーパーを引き継ぎます。</p>
