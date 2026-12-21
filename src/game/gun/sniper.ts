@@ -1,6 +1,7 @@
 // IRON SIGHT: ジャッジGでサークルにバレットが止まったときの「スナイプ」演出（オリジナル）
-// 台ごと暗転 → 中央へ光が集まる → 光に照らされて狙撃銃が浮かび上がる → 「発射!」で横スライドして引き金
-// → スナイプ弾が飛ぶ → 白フラッシュ → （この後の精算で WIN）
+// 暗転 → 画面の端から渦を描いてエネルギーが集まり球体に → 光が増すにつれ、球が3D狙撃銃の銃口にあると分かる
+// → 「撃て!」→ 画面スライドで引き金 → 3カメ（一人称・三人称・正面）で発射 → 回転しながら空気を裂いて飛ぶ弾
+// → 報酬の文字を弾が貫通して終わり
 import { sound } from '../audio.ts';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -118,97 +119,236 @@ export const SNIPER_SVG = `<svg class="sn-svg" viewBox="0 0 1000 300" xmlns="htt
 <g mask="url(#snMask)"><rect class="sn-sheen" x="-260" y="0" width="200" height="300" fill="url(#snSheen)"/></g>
 </svg>`;
 
+
+/** 銃側面（3カメの三人称用）: ID衝突を避けて別IDに置換 */
+const SIDE_SVG = SNIPER_SVG.replace(/sn([A-Z])/g, 'c2$1').replace('class="sn-svg"', 'class="c2-svg"').replace('class="sn-trig"', 'class="c2-trig"').replace('class="sn-bore"', 'class="c2-bore"');
+
+/** 飛翔する弾（参考画像の形: 黒い先端・銅の弾頭・くすんだネック・真鍮のケース・リム）。ライフリング痕が回転する */
+export const BULLET_SVG = `<svg class="bl-svg" viewBox="0 0 700 130" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <linearGradient id="blCu" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#5a2410"/><stop offset=".14" stop-color="#b8643c"/><stop offset=".3" stop-color="#ffd2b4"/><stop offset=".42" stop-color="#e39068"/>
+    <stop offset=".72" stop-color="#9a4a26"/><stop offset="1" stop-color="#3e1606"/>
+  </linearGradient>
+  <linearGradient id="blBr" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#5a420a"/><stop offset=".12" stop-color="#c9a136"/><stop offset=".26" stop-color="#fff6c4"/><stop offset=".4" stop-color="#e8c458"/>
+    <stop offset=".7" stop-color="#a98318"/><stop offset=".92" stop-color="#5e4508"/><stop offset="1" stop-color="#8a6a16"/>
+  </linearGradient>
+  <linearGradient id="blNk" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3c382c"/><stop offset=".28" stop-color="#d8d2b8"/><stop offset=".5" stop-color="#8d866a"/><stop offset="1" stop-color="#2e2a1e"/>
+  </linearGradient>
+  <radialGradient id="blTip" cx=".6" cy=".35" r=".7"><stop offset="0" stop-color="#666"/><stop offset=".5" stop-color="#1a1a1a"/><stop offset="1" stop-color="#000"/></radialGradient>
+  <pattern id="blRifle" width="40" height="26" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
+    <rect width="40" height="26" fill="none"/><rect x="0" y="0" width="40" height="3" fill="#3e1606" opacity=".55"/><rect x="0" y="3" width="40" height="1.5" fill="#ffd8c0" opacity=".35"/>
+    <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="0 26" dur=".09s" repeatCount="indefinite" additive="sum"/>
+  </pattern>
+  <pattern id="blCase" width="120" height="86" patternUnits="userSpaceOnUse">
+    <rect width="120" height="86" fill="none"/><rect x="20" y="8" width="70" height="2" fill="#5e4508" opacity=".35"/><rect x="40" y="50" width="50" height="2" fill="#fff6c4" opacity=".3"/>
+    <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="0 86" dur=".12s" repeatCount="indefinite"/>
+  </pattern>
+  <clipPath id="blCuClip"><path d="M20 52 Q90 36 212 38 L212 92 Q90 94 20 78 Z"/></clipPath>
+  <clipPath id="blBodyClip"><path d="M330 22 L656 22 L656 108 L330 108 Z"/></clipPath>
+</defs>
+<path d="M20 52 Q90 36 212 38 L212 92 Q90 94 20 78 Z" fill="url(#blCu)"/>
+<g clip-path="url(#blCuClip)"><rect x="0" y="30" width="220" height="70" fill="url(#blRifle)"/></g>
+<ellipse cx="18" cy="65" rx="14" ry="13" fill="url(#blTip)"/>
+<path d="M210 38 L286 38 L286 92 L210 92 Z" fill="url(#blNk)"/>
+<path d="M286 38 L330 22 L330 108 L286 92 Z" fill="url(#blBr)"/>
+<path d="M330 22 L656 22 L656 108 L330 108 Z" fill="url(#blBr)"/>
+<g clip-path="url(#blBodyClip)"><rect x="330" y="22" width="326" height="86" fill="url(#blCase)"/></g>
+<rect x="656" y="30" width="10" height="70" fill="#6e5310"/>
+<path d="M666 16 L682 16 Q688 16 688 24 L688 106 Q688 114 682 114 L666 114 Z" fill="url(#blBr)" stroke="#5e4508" stroke-width="1.5"/>
+</svg>`;
+
 /** オーバーレイのDOM（.cabinet 直下に置く） */
 export const SNIPE_FX = `<div class="snipe-fx">
   <div class="sn-black"></div>
-  <canvas class="sn-cv" width="860" height="1440"></canvas>
-  <div class="sn-glow"></div>
-  <div class="sn-stage"><div class="sn-cam">${SNIPER_SVG}<i class="sn-flash"></i></div></div>
-  <div class="sn-text"><span>発射!</span><small>FIRE</small></div>
-  <div class="sn-trail"><i></i></div>
+  <div class="sn-scene">
+    <div class="sn-stage"><div class="sn-rig">${SNIPER_SVG}</div></div>
+    <div class="sn-dark"></div>
+    <canvas class="sn-cv" width="860" height="1440"></canvas>
+    <div class="sn-orb"><i></i></div>
+    <div class="sn-text"><span>撃て!</span><small>SLIDE TO FIRE</small><b class="sn-hint"><i></i></b></div>
+  </div>
+  <div class="sn-cams">
+    <div class="cam c1"><div class="cam-in"><div class="c1-sky"></div><div class="c1-target"></div>
+      <div class="c1-scope"><i class="c1-h"></i><i class="c1-v"></i><i class="c1-ring"></i></div><div class="c1-barrel"></div><i class="c1-flash"></i></div><label>CAM 1<small>一人称</small></label></div>
+    <div class="cam c2"><div class="cam-in"><div class="c2-rig">${SIDE_SVG}<i class="c2-flash"></i></div><i class="c2-smoke s1"></i><i class="c2-smoke s2"></i><i class="c2-smoke s3"></i></div><label>CAM 2<small>三人称</small></label></div>
+    <div class="cam c3"><div class="cam-in"><div class="c3-brake"><i class="c3-bore"></i><i class="c3-port l"></i><i class="c3-port r"></i></div><i class="c3-flash"></i><i class="c3-round"></i></div><label>CAM 3<small>正面</small></label></div>
+  </div>
+  <div class="sn-fly">
+    <canvas class="fly-cv" width="860" height="1440"></canvas>
+    <div class="fly-reward"><span class="rw-top"></span><span class="rw-bot"></span><i class="rw-hole"></i><small class="rw-sub"></small></div>
+    <div class="fly-bullet"><i class="vx v1"></i><i class="vx v2"></i><i class="vx v3"></i><i class="vx v4"></i><i class="fly-cone"></i>${BULLET_SVG}</div>
+  </div>
   <div class="sn-white"></div>
 </div>`;
 
-/** 中央に向かって光の粒が集まる（加算合成） */
-function gather(cv: HTMLCanvasElement, cx: number, cy: number, color: string, ms: number) {
+type Pt = { x: number; y: number };
+
+/** 画面の端から渦を描いて pt に集まるエネルギー（加算合成）。stop() まで弱く回り続ける */
+function swirl(cv: HTMLCanvasElement, pt: () => Pt, color: string, ms: number) {
   const ctx = cv.getContext('2d')!;
   const W = cv.width, H = cv.height;
-  const P = Array.from({ length: 220 }, () => {
-    const a = Math.random() * Math.PI * 2, r = 380 + Math.random() * 600;
-    return { a, r, sp: 0.6 + Math.random() * 0.8, s: 1 + Math.random() * 2.6, d: Math.random() * 0.35 };
-  });
+  const mk = () => ({ a: Math.random() * Math.PI * 2, r: 700 + Math.random() * 500, sp: .7 + Math.random() * .6, s: 1 + Math.random() * 2.8, d: Math.random() * .5, t0: 0 });
+  const P = Array.from({ length: 320 }, mk);
+  let run = true; const t0 = performance.now();
+  const step = (now: number) => {
+    if (!run) return;
+    const t = (now - t0) / ms; const c = pt();
+    // 残像は透明方向へフェード（下の銃を隠さない）
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,.24)'; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of P) {
+      // t>1 以降は粒を端から再投入して流れ続ける（チャージ維持）
+      let k = (t - p.d - p.t0) / (1 - p.d) * p.sp;
+      if (k > 1) { Object.assign(p, mk(), { t0: t - .1, d: 0, r: 500 + Math.random() * 300, sp: 1.4 }); k = 0; }
+      if (k < 0) continue;
+      const e = k * k;
+      const r = p.r * (1 - e), a = p.a + e * 5.2;     // 渦を描いて中心へ
+      const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r * .85;
+      const al = Math.min(1, k * 4) * (t > 1 ? .5 : 1);
+      ctx.strokeStyle = color.replace('A', String(al)); ctx.lineWidth = p.s;
+      const a2 = a - .08, r2 = r * 1.05;
+      ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a2) * r2, c.y + Math.sin(a2) * r2 * .85); ctx.lineTo(x, y); ctx.stroke();
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return () => { run = false; ctx.clearRect(0, 0, W, H); };
+}
+
+/** 弾の飛翔: 中心から放射状に流れる風切り線（前進している感） */
+function streaks(cv: HTMLCanvasElement, ms: number) {
+  const ctx = cv.getContext('2d')!;
+  const W = cv.width, H = cv.height, cx = W * .55, cy = H * .5;
+  const L = Array.from({ length: 140 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.random() * 600, v: 18 + Math.random() * 40, w: .6 + Math.random() * 2 }));
   const t0 = performance.now();
   return new Promise<void>(res => {
     const step = (now: number) => {
       const t = (now - t0) / ms;
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.fillRect(0, 0, W, H);
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 900);
+      g.addColorStop(0, '#0d2238'); g.addColorStop(1, '#02050a');
+      ctx.fillStyle = g; ctx.globalAlpha = .55; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'lighter';
-      for (const p of P) {
-        const k = Math.min(1, Math.max(0, (t - p.d) / (1 - p.d)) * p.sp);
-        const e = k * k * k;                     // 加速しながら中心へ
-        const r = p.r * (1 - e), a = p.a + e * 1.4; // わずかに渦を巻く
-        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.62;
-        const al = Math.min(1, k * 3) * (1 - Math.max(0, k - 0.92) * 12);
-        if (al <= 0) continue;
-        ctx.fillStyle = color.replace('A', String(al));
-        ctx.beginPath(); ctx.arc(x, y, p.s * (1 + e), 0, Math.PI * 2); ctx.fill();
+      for (const l of L) {
+        l.r += l.v * (1 + l.r / 300);
+        if (l.r > 1100) { l.r = Math.random() * 80; l.a = Math.random() * Math.PI * 2; }
+        const x1 = cx + Math.cos(l.a) * l.r, y1 = cy + Math.sin(l.a) * l.r;
+        const x0 = cx + Math.cos(l.a) * l.r * .82, y0 = cy + Math.sin(l.a) * l.r * .82;
+        ctx.strokeStyle = `rgba(170,220,255,${Math.min(.8, l.r / 600)})`; ctx.lineWidth = l.w;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      // 中心の光核
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 30 + 160 * t);
-      g.addColorStop(0, color.replace('A', String(Math.min(1, t * 1.2))));
-      g.addColorStop(1, color.replace('A', '0'));
-      ctx.fillStyle = g; ctx.fillRect(cx - 220, cy - 220, 440, 440);
       if (t < 1) requestAnimationFrame(step); else res();
     };
     requestAnimationFrame(step);
   });
 }
 
-/**
- * スナイプ演出を再生（約4.8秒）。cab = .cabinet、screen = .screen（銃はその中央の高さに出す）
- * gold: 7停止など上位の命中なら金色の光
- */
-export async function playSnipe(cab: HTMLElement, screen: HTMLElement, gold: boolean, vibe?: (p: number[]) => void) {
+/** 要素の中心を .cabinet の座標系（拡大縮小前）で求める */
+function centerIn(el: Element, cab: HTMLElement): Pt {
+  const a = el.getBoundingClientRect(), b = cab.getBoundingClientRect();
+  const k = b.width / cab.offsetWidth || 1;
+  return { x: (a.left + a.width / 2 - b.left) / k, y: (a.top + a.height / 2 - b.top) / k };
+}
+
+export interface SnipeOpts {
+  gold: boolean;
+  reward: string;            // 貫通される報酬の文字（例: +100枚 / ナイトレイド）
+  sub?: string;              // 小さく添える文字（例: WIN）
+  vibe?: (p: number[]) => void;
+  /** 「撃て!」でスライド待ちになったら呼ぶ。渡された fire() をキー（T/PUSH/Space）からも呼べる */
+  onArm?: (fire: (() => void) | null) => void;
+}
+
+/** スナイプ演出（約10秒＋スライド待ち。8秒スライドがなければ自動発射） */
+export async function playSnipe(cab: HTMLElement, o: SnipeOpts) {
   const fx = cab.querySelector<HTMLElement>('.snipe-fx')!;
-  const cv = fx.querySelector<HTMLCanvasElement>('.sn-cv')!;
-  void screen;
-  const cy = cab.offsetHeight * 0.4, cx = cab.offsetWidth / 2;
-  fx.style.setProperty('--cy', `${cy}px`);
-  fx.dataset.c = gold ? 'gold' : 'cyan';
+  const $ = <T extends HTMLElement = HTMLElement>(s: string) => fx.querySelector<T>(s)!;
+  const cv = $<HTMLCanvasElement>('.sn-cv');
   fx.className = 'snipe-fx';
-  cv.getContext('2d')!.clearRect(0, 0, cv.width, cv.height);
+  fx.dataset.c = o.gold ? 'gold' : 'cyan';
+  $('.rw-top').textContent = o.reward; $('.rw-bot').textContent = o.reward; $('.rw-sub').textContent = o.sub ?? 'WIN';
   void fx.offsetWidth;
-  // 1) 台ごと暗転＋無音
+
+  // 1) 台ごと暗転・無音
   sound.bgm('NONE');
   fx.classList.add('on');
   sound.snipeDark();
-  await sleep(450);
-  // 2) 中央へ光が集まる
-  sound.riser(1.9);
-  const col = gold ? 'rgba(255,214,90,A)' : 'rgba(120,230,255,A)';
-  const g = gather(cv, cx, cy, col, 1900);
-  await sleep(900);
-  // 3) 光に照らされて銃が浮かび上がる
-  fx.classList.add('reveal');
-  await g;
-  sound.stepup(4);
-  await sleep(1100);
-  // 4) 「発射!」→ 画面が横スライドして引き金に寄る → 引き金が引かれる
-  fx.classList.add('fire');
-  sound.cutin();
-  vibe?.([40]);
-  await sleep(520);
-  fx.classList.add('pull');
-  sound.lever();
-  await sleep(260);
-  // 5) 発砲: 銃口へスライドバック、マズルフラッシュとスナイプ弾
-  fx.classList.add('shot');
-  sound.snipeShot();
-  vibe?.([90, 40, 60]);
-  await sleep(650);
-  // 6) 白フラッシュで抜ける（この後の精算で WIN）
-  fx.classList.add('white');
   await sleep(420);
+
+  // 2) 渦を描いて集まるエネルギー → 球体。球は銃口（銃はまだ闇の中）
+  const bore = $('.sn-bore');
+  const muzzle = () => centerIn(bore, cab);
+  const m0 = muzzle();
+  fx.style.setProperty('--mx', `${m0.x}px`); fx.style.setProperty('--my', `${m0.y}px`);
+  const col = o.gold ? 'rgba(255,210,90,A)' : 'rgba(110,225,255,A)';
+  const stopSwirl = swirl(cv, muzzle, col, 2300);
+  fx.classList.add('charge');
+  sound.riser(2.6);
+  // 3) 光が増すにつれ、球が狙撃銃の銃口にあると分かる
+  const dark = $('.sn-dark'); const t0 = performance.now();
+  await new Promise<void>(res => {
+    const f = (now: number) => {
+      const t = Math.min(1, (now - t0) / 3000);
+      const r = Math.max(0, (t - .3) / .7) ** 1.4 * 820;
+      const m = muzzle();
+      dark.style.background = `radial-gradient(circle at ${m.x}px ${m.y}px, rgba(0,0,0,0) ${r * .35}px, rgba(0,0,0,.55) ${r * .7 + 20}px, rgba(0,0,0,.97) ${r + 60}px)`;
+      fx.style.setProperty('--lit', String(.05 + t * .95));
+      if (t < 1) requestAnimationFrame(f); else res();
+    };
+    requestAnimationFrame(f);
+  });
+  fx.classList.add('lit');
+  sound.stepup(5);
+  await sleep(500);
+
+  // 4) 「撃て!」→ 画面スライドで発射（キー・ライフルでも可、8秒で自動）
+  fx.classList.add('arm');
+  sound.cutin(); o.vibe?.([30]);
+  await new Promise<void>(res => {
+    let done = false, sx = 0, sy = 0, down = false;
+    const fire = () => { if (done) return; done = true; clearTimeout(auto); fx.removeEventListener('pointerdown', pd); fx.removeEventListener('pointermove', pm); fx.removeEventListener('pointerup', pu); o.onArm?.(null); res(); };
+    const pd = (e: PointerEvent) => { down = true; sx = e.clientX; sy = e.clientY; };
+    const pm = (e: PointerEvent) => { if (down && Math.hypot(e.clientX - sx, e.clientY - sy) > 45) fire(); };
+    const pu = () => { down = false; };
+    fx.addEventListener('pointerdown', pd); fx.addEventListener('pointermove', pm); fx.addEventListener('pointerup', pu);
+    const auto = window.setTimeout(fire, 8000);
+    o.onArm?.(fire);
+  });
+
+  // 5) 引き金を引く（引き金へ寄る）
+  fx.classList.remove('arm'); fx.classList.add('pull');
+  sound.lever();
+  await sleep(450);
+  fx.classList.add('pulled');
+  await sleep(260);
+  stopSwirl();
+
+  // 6) 発射の瞬間を 3 カメで（一人称・三人称・正面）
+  fx.classList.add('cams');
+  sound.snipeShot(); o.vibe?.([90, 40, 60]);
+  await sleep(200); sound.stopSpecial();
+  await sleep(200); sound.stopSpecial();
+  await sleep(1150);
+
+  // 7) 回転しながら空気を裂いて飛ぶ弾 → 報酬の文字を貫通
+  fx.classList.add('fly');
+  sound.riser(1.6);
+  const fly = streaks($<HTMLCanvasElement>('.fly-cv'), 2900);
+  await sleep(1500);
+  fx.classList.add('approach');
+  await sleep(950);
+  fx.classList.add('pierce');
+  sound.snipeShot(); o.vibe?.([60]);
+  await fly;
+  await sleep(500);
+
+  // 8) 白フラッシュで抜ける（この後の精算で WIN）
+  fx.classList.add('white');
+  await sleep(450);
   fx.className = 'snipe-fx';
+  fx.style.removeProperty('--lit');
 }
