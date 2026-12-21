@@ -79,7 +79,7 @@ export class MachineScreen {
     if (c.t === 'lever') { if (this.phase === 'idle') kickLever(this.$('.btn-lever')); this.lever(); }
     else if (c.t === 'stop') this.stopReel(c.i);
     else if (c.t === 'bet') { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } }
-    else this.$('.help').classList.toggle('show');
+    else if (c.t === 'help') this.$('.help').classList.toggle('show');
   }
 
 

@@ -12,7 +12,7 @@ export function kickLever(el: Element | null) {
   el.classList.remove('kick'); void (el as HTMLElement).offsetWidth; el.classList.add('kick');
 }
 
-export type KeyCmd = { t: 'lever' } | { t: 'stop'; i: number } | { t: 'bet' } | { t: 'help' };
+export type KeyCmd = { t: 'lever' } | { t: 'stop'; i: number } | { t: 'bet' } | { t: 'help' } | { t: 'push' } | { t: 'trigger' };
 const STOP_CODES: Record<string, number> = {
   Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2,
   KeyZ: 0, KeyX: 1, KeyC: 2, KeyJ: 0, KeyK: 1, KeyL: 2, ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2,
@@ -30,6 +30,8 @@ export function keyCommand(e: KeyboardEvent): KeyCmd | null {
   if (c === 'Space' || c === 'Enter' || c === 'NumpadEnter' || c === 'ArrowUp') return { t: 'lever' };
   if (c in STOP_CODES) return { t: 'stop', i: STOP_CODES[c] };
   if (c === 'KeyB') return { t: 'bet' };
+  if (c === 'KeyP') return { t: 'push' };
+  if (c === 'KeyT') return { t: 'trigger' };
   if (c === 'KeyH' || c === 'Slash') return { t: 'help' };
   return null;
 }

@@ -1,6 +1,6 @@
 // IRON SIGHT（オリジナル機種）の遊技画面: レバー→サーバー抽選→目押し停止→サーバー確定→演出
 import { targetsAt, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
-import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, ITEM_NAMES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
+import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, ITEM_NAMES, SC_GAMES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
@@ -32,9 +32,19 @@ const LAMP: Record<string, string> = { NORMAL: 'bronze', CHG: 'cyan', EP: 'purpl
 /** オリジナルの敵（ターゲットチャンスの対戦相手） */
 const ENEMIES = [['RUST WOLF', '荒野の賞金稼ぎ'], ['ASH CROW', '廃都の狙撃兵'], ['IRON MOLE', '地下の工兵'], ['GHOST VIPER', '霧の暗殺者']];
 /** カスタム設定（端末に保存。抽選には影響しない） */
-interface Custom { pre: 'OFF' | 'CHANCE' | '50' | '100'; cut: 'COOL' | 'CUTE'; vib: boolean }
+interface Custom {
+  pre: 'OFF' | 'CHANCE' | '50' | '100'; cut: 'COOL' | 'CUTE'; vib: boolean;
+  /** 裏: ターゲットチャンスの告知モード（NORMAL=通常 / ONE=一発告知） */
+  sc: 'NORMAL' | 'ONE';
+  /** 裏: AT中スコープカスタム（NONE / LAMP=ランプ / SHOOT=シューティング） */
+  scope: 'NONE' | 'LAMP' | 'SHOOT';
+  /** 裏コマンドを一度でも使ったか（⚙に裏項目を表示） */
+  ura: boolean;
+}
+const CUSTOM_DEF: Custom = { pre: 'OFF', cut: 'COOL', vib: true, sc: 'NORMAL', scope: 'NONE', ura: false };
+const SCOPE_TEXT = { NONE: 'カスタムなし', LAMP: 'ランプモード', SHOOT: 'SHOOTINGモード' } as const;
 const CUSTOM_KEY = 'ironsight.custom';
-const loadCustom = (): Custom => { try { return { pre: 'OFF', cut: 'COOL', vib: true, ...JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '{}') }; } catch { return { pre: 'OFF', cut: 'COOL', vib: true }; } };
+const loadCustom = (): Custom => { try { return { ...CUSTOM_DEF, ...JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '{}') }; } catch { return { ...CUSTOM_DEF }; } };
 /** オリジナルキャラクター「レイ」のセリフ */
 const RAY = 'レイ';
 const LINES: Record<string, string[]> = {
@@ -77,6 +87,11 @@ export class MachineScreen {
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
   private lampHold = false;
   private custom: Custom = loadCustom();
+  /** 裏ボタン用: このゲームで1回だけ操作できる告知チャンス */
+  private ura: { kind: 'JUDGE' | 'CZ' | 'SHOOT'; win: boolean; used: boolean } | null = null;
+  private scIntro = false;      // ターゲットチャンス突入画面の表示中
+  private atMenu = false;       // AT中 PUSHメニュー表示中
+  private saveCustom() { localStorage.setItem(CUSTOM_KEY, JSON.stringify(this.custom)); }
   /** カットインの配色（CUTE はピンク系） */
   private cc(col: string) { return this.custom.cut === 'CUTE' ? (col === '#3ad8ff' ? '#ff8ad8' : col === '#3aff9a' ? '#ffb0e8' : '#ff5ab4') : col; }
   private vibe(ms: number | number[]) { if (this.custom.vib && 'vibrate' in navigator) try { navigator.vibrate(ms); } catch { /* 非対応端末 */ } }
@@ -135,7 +150,10 @@ export class MachineScreen {
     this.$('.custom').addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (!b) { if (e.target === this.$('.custom')) this.$('.custom').classList.remove('show'); return; }
       const k = b.dataset.k as keyof Custom, v = b.dataset.v!;
-      if (k === 'vib') this.custom.vib = v === 'ON'; else if (k) (this.custom as unknown as Record<string, string>)[k] = v;
+      if (k === 'vib') this.custom.vib = v === 'ON';
+      else if (k === 'sc') this.custom.sc = v === '一発告知' ? 'ONE' : 'NORMAL';
+      else if (k === 'scope') this.custom.scope = (Object.keys(SCOPE_TEXT) as Custom['scope'][]).find(x => SCOPE_TEXT[x] === v) ?? 'NONE';
+      else if (k) (this.custom as unknown as Record<string, string>)[k] = v;
       if (b.classList.contains('close')) this.$('.custom').classList.remove('show');
       localStorage.setItem(CUSTOM_KEY, JSON.stringify(this.custom)); this.renderCustom();
     });
@@ -145,7 +163,9 @@ export class MachineScreen {
     const c = this.custom;
     const row = (k: string, label: string, vals: string[], cur: string) => `<div class="row"><label>${label}</label>${vals.map(v => `<button data-k="${k}" data-v="${v}" class="${v === cur ? 'on' : ''}">${v === '50' || v === '100' ? v + '%' : v}</button>`).join('')}</div>`;
     const it = this.lastItem;
-    this.$('.custom .rows').innerHTML = `<div class="row"><label>最後の示唆アイテム</label><span class="item-last">${it ? `${ITEM_COLOR_TEXT[it.color]}の${ITEM_NAMES[it.kind]}` : 'なし'}</span></div>` + row('pre', '先告知（AT中）', ['OFF', 'CHANCE', '50', '100'], c.pre) + row('cut', 'カットイン', ['COOL', 'CUTE'], c.cut) + row('vib', '振動', ['ON', 'OFF'], c.vib ? 'ON' : 'OFF');
+    this.$('.custom .rows').innerHTML = `<div class="row"><label>最後の示唆アイテム</label><span class="item-last">${it ? `${ITEM_COLOR_TEXT[it.color]}の${ITEM_NAMES[it.kind]}` : 'なし'}</span></div>` + row('pre', '先告知（AT中）', ['OFF', 'CHANCE', '50', '100'], c.pre) + row('cut', 'カットイン', ['COOL', 'CUTE'], c.cut) + row('vib', '振動', ['ON', 'OFF'], c.vib ? 'ON' : 'OFF')
+      + (c.ura ? row('sc', '裏: ターゲットチャンス告知', ['通常', '一発告知'], c.sc === 'ONE' ? '一発告知' : '通常')
+        + row('scope', '裏: スコープカスタム（AT中）', Object.values(SCOPE_TEXT), SCOPE_TEXT[c.scope]) : '');
   }
 
   private onKey(e: KeyboardEvent) {
@@ -154,6 +174,8 @@ export class MachineScreen {
     if (c.t === 'lever') { if (this.phase === 'idle') kickLever(this.$('.btn-lever')); this.lever(); }
     else if (c.t === 'stop') this.stopReel(c.i);
     else if (c.t === 'bet') { if (this.phase === 'idle') { sound.bet(); this.$('.btn-bet').classList.add('lit'); } }
+    else if (c.t === 'push') this.push();
+    else if (c.t === 'trigger') this.trigger();
     else this.$('.help').classList.toggle('show');
   }
 
@@ -234,11 +256,43 @@ export class MachineScreen {
     this.$('.bullets').innerHTML = Array.from({ length: BULLET_MAX }, (_, i) => `<i class="${i < s.bullets ? 'on' : ''}"></i>`).join('');
   }
 
-  /** PUSHボタン: バトル中は応援、通常時は液晶ゲーム数モードのヒント（ランプ色） */
+  /** 告知ランプ（バレットランプ）点灯 */
+  private noticeLamp(color: 'gold' | 'rainbow' | 'green' = 'rainbow', quiet = false) {
+    const el = this.$('.b-lamp');
+    el.dataset.c = color; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    if (!quiet) { sound.stopSpecial(); this.vibe([60, 40, 120]); this.lamp(color === 'green' ? 'green' : 'rainbow', 1600); }
+  }
+  private clearNoticeLamp() { const el = this.$('.b-lamp'); el.classList.remove('on'); delete el.dataset.c; }
+
+  /** 裏ボタン（PUSH/トリガー）で1回だけ告知を試す。当たっていない時は何も起きない（ハズレは確定しない） */
+  private tryUra(rate: number) {
+    const u = this.ura;
+    if (!u || u.used || this.phase === 'idle') return false;
+    u.used = true;
+    if (u.kind === 'SHOOT') return false;
+    if (u.win && Math.random() < rate) {
+      this.noticeLamp(u.kind === 'CZ' ? 'gold' : 'rainbow');
+      if (u.kind === 'JUDGE') this.lcd.stamp('HIT!!', '#ffd23f', 900);
+    }
+    return true;
+  }
+
+  /** PUSHボタン: 裏ボタン・AT中メニュー・バトル応援・通常時はモード示唆ランプ */
   private push() {
     const m = this.st?.mode;
     sound.stepup(2);
     const p = this.$('.btn-push');
+    // ターゲットチャンス突入画面（または1G目の開始前）: 告知モード切替
+    if (this.scIntro || (m === 'SC' && this.st.scLeft === SC_GAMES && this.phase === 'idle')) {
+      this.custom.sc = this.custom.sc === 'ONE' ? 'NORMAL' : 'ONE'; this.custom.ura = true; this.saveCustom();
+      this.lcd.neon(this.custom.sc === 'ONE' ? '一発告知' : '通常告知', this.custom.sc === 'ONE' ? '#ffd23f' : '#3ad8ff', 1400,
+        this.custom.sc === 'ONE' ? '勝利ならレバーオンで告知!' : 'ジャッジは最後まで分からない');
+      sound.cutin(); return;
+    }
+    // AT中（遊技待ち）: メニューの開閉。開いている間はトリガーでスコープカスタム切替
+    if ((m === 'AT' || m === 'UAT') && this.phase === 'idle') { this.toggleAtMenu(); return; }
+    // ジャッジゲーム・司令塔ステージのレバーオン後: 裏ボタン（50%）
+    if (this.ura && (this.ura.kind === 'JUDGE' || this.ura.kind === 'CZ')) { if (this.tryUra(this.ura.kind === 'CZ' ? 0.6 : 0.5)) return; }
     if (m === 'SC' || m === 'PB' || m === 'CZ') { this.lcd.flash('#fff', 200); this.lcd.shake(10, 300); this.lcd.message('狙い撃て!!', '#ff9a1f', 1000); }
     else if (m === 'NORMAL' && this.st.pullback === 0 && this.st.games > 0) {
       const lm = this.st.lcdMode;
@@ -248,12 +302,36 @@ export class MachineScreen {
     } else { this.lcd.message('索敵続行中', '#fff', 1200); }
   }
 
-  /** ライフル型ギミック: 7を狙え演出中に引くと演出昇格 */
+  private toggleAtMenu(force?: boolean) {
+    this.atMenu = force ?? !this.atMenu;
+    const el = this.$('.at-menu');
+    el.classList.toggle('show', this.atMenu);
+    if (this.atMenu) this.renderAtMenu();
+  }
+  private renderAtMenu() {
+    this.$('.at-menu').innerHTML = `<h4>MENU</h4><p>スコープカスタム: <b>${SCOPE_TEXT[this.custom.scope]}</b></p><small>ライフルのトリガー（T）で切替 / PUSH（P）で閉じる</small>`;
+  }
+
+  /** ライフル型ギミック: ジャッジゲームの裏ボタン（80%）／スコープ演出の発砲／AT中メニューの切替 */
   private trigger() {
     const r = this.$('.rifle');
     r.classList.add('fire'); setTimeout(() => r.classList.remove('fire'), 300);
+    sound.hit(); this.lcd.flash('#ffe0a0', 120);
+    if (this.atMenu) {
+      const order: Custom['scope'][] = ['NONE', 'LAMP', 'SHOOT'];
+      this.custom.scope = order[(order.indexOf(this.custom.scope) + 1) % 3]; this.custom.ura = true; this.saveCustom();
+      this.renderAtMenu(); this.lcd.message(`スコープカスタム: ${SCOPE_TEXT[this.custom.scope]}`, '#ffd23f', 1400); return;
+    }
+    if (this.ura?.kind === 'SHOOT' && !this.ura.used) {
+      this.ura.used = true; r.classList.remove('ready');
+      this.lcd.shake(12, 300); this.vibe(80);
+      if (this.ura.win) { this.lcd.title('TARGET CHANCE', '当選濃厚!!', this.cc('#3aff9a'), 1800); this.noticeLamp('green'); }
+      else this.lcd.message('MISS…', '#9aa', 1000);
+      return;
+    }
     if (r.classList.contains('ready')) { r.classList.remove('ready'); this.lcd.stamp('FIRE!', '#ffe0a0', 700); this.lcd.shake(12, 300); this.vibe(80); }
-    sound.hit(); this.lcd.flash('#ffe0a0', 120); this.lcd.scope(900);
+    if (this.ura?.kind === 'JUDGE') this.tryUra(0.8);
+    this.lcd.scope(900);
   }
 
   private setStopLamps() {
@@ -272,6 +350,7 @@ export class MachineScreen {
     if (this.phase !== 'idle') { if (this.phase === 'fx') this.queuedLever = true; return; }
     const wait = WAIT_MS - (performance.now() - this.lastStart);
     this.phase = 'lever';
+    if (this.atMenu) this.toggleAtMenu(false);
     sound.lever();
     this.$('.btn-bet').classList.remove('lit');
     if (wait > 0) { this.$('.wait-lamp').classList.add('on'); await sleep(wait); this.$('.wait-lamp').classList.remove('on'); }
@@ -294,6 +373,7 @@ export class MachineScreen {
     this.lastStart = performance.now();
     this.lcd.clearEffects();
     this.lcd.aimText = null;
+    this.ura = null; this.clearNoticeLamp();
     const begin = () => {
       this.queuedLever = false;
       this.reels.start([0, 70, 140]);
@@ -334,6 +414,10 @@ export class MachineScreen {
     const strong = d.role === 'CH_S' || d.tier === 'STRONG' || acts.some(t => ['AT_WIN', 'THE_END', 'SP', 'PULLBACK'].includes(t));
     const mid = d.role === 'CH_W' || d.role === 'CR' || d.role === 'CHANCE' || acts.some(t => ['CZ', 'CHG', 'ADD', 'SC', 'HIGH'].includes(t));
     const r = Math.random();
+    if ((d.mode === 'NORMAL' || d.mode === 'CHG') && (this.stage() === '司令塔' || this.stage() === '前線基地')) {
+      // 裏: 前兆ステージの第2停止までにPUSH → ランプ点灯でCZ当選濃厚
+      this.ura = { kind: 'CZ', win: acts.includes('CZ') || acts.includes('AT_WIN'), used: false };
+    }
     if (['NORMAL', 'CHG', 'CZ', 'EP'].includes(d.mode)) {
       if (strong) {
         if (r < 0.35) { this.lcd.stepup(3 + Math.floor(Math.random() * 3)); for (let i = 0; i < 5; i++) setTimeout(() => sound.stepup(i), i * 380); }
@@ -348,7 +432,17 @@ export class MachineScreen {
     } else if (CHAIN.includes(d.mode)) {
       // AT中の予告音: レア役期待度50%以上
       if ((d.role === 'CH_W' || d.role === 'CR' || d.role === 'CHANCE' || d.role === 'CH_S') ? r < 0.7 : r < 0.04) sound.stopSpecial();
-      if (acts.includes('SC') && r < 0.7) { this.lcd.neon('CHANCE', this.cc('#3aff9a'), 1500, 'ターゲットチャンスの予感…'); this.lamp('green', 1500); sound.cutin(); }
+      const scope = d.mode === 'AT' || d.mode === 'UAT' ? this.custom.scope : 'NONE';
+      const scWon = acts.includes('SC');
+      if (scope === 'LAMP') { if (scWon) setTimeout(() => this.noticeLamp('green', true), 400 + Math.random() * 900); }
+      else if (scope === 'SHOOT') {
+        // レア役・当選時・時々: スコープを覗く → トリガーを引いてロゴが出れば当選濃厚
+        const rareRole = ['CH_W', 'CH_S', 'CR', 'CHANCE'].includes(d.role);
+        if (scWon || rareRole || r < 0.04) {
+          this.ura = { kind: 'SHOOT', win: scWon, used: false };
+          this.lcd.scope(2200); this.lcd.neon('SCOPE', '#ffd23f', 1800, 'トリガーを引け!'); this.$('.rifle').classList.add('ready'); sound.cutin();
+        }
+      } else if (scWon && r < 0.7) { this.lcd.neon('CHANCE', this.cc('#3aff9a'), 1500, 'ターゲットチャンスの予感…'); this.lamp('green', 1500); sound.cutin(); }
       // 先告知カスタム（抽選結果は変えず、レバーオン時の結果から告知するだけ）
       const rare = ['CH_W', 'CH_S', 'CR', 'CHANCE'].includes(d.role), hasAdd = d.acts.some(a => a.t === 'ADD');
       const pre = this.custom.pre;
@@ -358,16 +452,25 @@ export class MachineScreen {
       if (add?.kind === 'BREAK') { this.lcd.cutin('BULLET BREAK', '#ffb020', '200枚以上の上乗せ!!'); sound.cutin(); }
       const res = d.acts.find(a => a.t === 'SC_RESULT' || a.t === 'PB_RESULT') as { win: boolean } | undefined;
       if (res) {
-        // ジャッジゲーム: ライフルが光り「PULL THE TRIGGER」
-        this.lcd.neon('PULL THE TRIGGER', res.win && Math.random() < 0.5 ? '#ffd23f' : '#3ad8ff', 2000, 'ライフルを引け!');
-        this.$('.rifle').classList.add('ready');
-        if (res.win && Math.random() < 0.4) this.reels.setFlash('rainbow', 800);
+        const isSC = d.mode === 'SC';
+        if (isSC && this.custom.sc === 'ONE') {
+          // 裏: 一発告知モード。勝利（レバー時点で確定分）ならレバーオンでランプ、それ以外は静かに
+          if (res.win) setTimeout(() => this.noticeLamp('rainbow'), 350);
+          this.lcd.neon('LOCK ON', '#3ad8ff', 1400, '一発告知モード');
+        } else {
+          // ジャッジゲーム: ライフルが光り「PULL THE TRIGGER」。PUSH=50% / トリガー=80%で勝利を先告知
+          this.lcd.neon('PULL THE TRIGGER', res.win && Math.random() < 0.5 ? '#ffd23f' : '#3ad8ff', 2000, 'ライフルを引け!');
+          this.$('.rifle').classList.add('ready');
+          if (isSC) this.ura = { kind: 'JUDGE', win: res.win, used: false };
+          if (res.win && Math.random() < 0.4) this.reels.setFlash('rainbow', 800);
+        }
       }
     }
     if (this.circles) sound.stepup(1);
   }
 
   private stopReel(i: number) {
+    if (this.ura?.kind === 'CZ' && this.presses.length >= 2) this.ura.used = true;
     const d = this.d;
     if (this.phase !== 'spin' || !d || !this.reels.canStop(i) || this.presses.some(p => p.reel === i)) return;
     const press = this.reels.pressPos(i);
@@ -486,6 +589,8 @@ export class MachineScreen {
         case 'CONT': L.title('CONTINUE', `${e.why}!!`, 'rainbow', 2400); sound.fanfare('uat'); await sleep(2200); break;
         case 'AT_HIGH': if (Math.random() < 0.5) L.message('高確率ゾーン突入!?', '#ff9a1f', 1200); break;
         case 'SC_START': {
+          this.scIntro = true; setTimeout(() => { this.scIntro = false; }, 4200);
+          if (Math.random() < 0.5 || !this.custom.ura) L.message('PUSHで告知モード切替', '#ffe0a0', 1600);
           L.flare('#3aff9a'); this.lamp('green', 1800);
           L.cutin('TARGET CHANCE', this.cc('#3aff9a'), `${e.why}契機! 勝利期待度 約50%`); sound.cutin(); await sleep(1500);
           if (events.some(x => x.t === 'BOSS')) break;   // 強敵はBOSSイベントで紹介
@@ -696,10 +801,10 @@ const TEMPLATE = (label: string) => `
     <div class="cab-tools"><span class="num">${label}</span><button class="btn-custom" title="カスタム">⚙</button><button class="btn-help">?</button><button class="btn-mute">🔊</button></div>
   </div>
   <div class="cab-main">
-    <div class="side-l"><div class="trophy" title="トロフィー"></div><div class="item-box" title="示唆アイテム"><i></i><label>ITEM</label></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
+    <div class="side-l"><div class="b-lamp" title="バレットランプ"></div><div class="trophy" title="トロフィー"></div><div class="item-box" title="示唆アイテム"><i></i><label>ITEM</label></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
     <div class="screen">
       <i class="led l"></i><i class="led r"></i>
-      <canvas class="lcd"></canvas>
+      <canvas class="lcd"></canvas><div class="at-menu"></div>
       <div class="infobar"><span class="ib-l"></span><span class="ib-r"></span></div>
       <div class="reel-window"><canvas class="reels"></canvas><canvas class="reel-ov"></canvas></div>
     </div>
@@ -728,7 +833,7 @@ const TEMPLATE = (label: string) => `
   <div class="custom"><div class="box"><h3>カスタム</h3><div class="rows"></div><p class="note">見た目と告知だけの設定です。抽選結果は変わりません。</p><button class="close">閉じる</button></div></div>
   <div class="help">
     <h3>遊び方（IRON SIGHT）</h3>
-    <p>キーボード: Space / Enter / ↑ ＝レバー（3枚掛け＆抽選）、1・2・3 / Z・X・C / ← ↓ → ＝左・中・右ストップ、B＝MAX BET、H＝遊び方。押し順は自由（変則押しのペナルティなし）。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビ（①②③、変則押しあり）に従ってください。</p>
+    <p>キーボード: Space / Enter / ↑ ＝レバー（3枚掛け＆抽選）、1・2・3 / Z・X・C / ← ↓ → ＝左・中・右ストップ、B＝MAX BET、P＝PUSH、T＝ライフルのトリガー、H＝遊び方。押し順は自由（変則押しのペナルティなし）。左リール上段付近に黒BARを狙い、スイカが見えたら中・右リールでスイカを狙ってください（取りこぼしあり）。AT中は押し順ナビ（①②③、変則押しあり）に従ってください。</p>
     <p>リール配列（20コマ）: ベル・リプレイは5コマ間隔で必ず停止。左リールに緑7の2連、中・右リールにはバレットが5コマ毎。役: ベル揃い9枚／スイカ揃い5枚／チェリー2枚（中段=強）／リプレイ・リプレイ・バレット＝チャンス目1枚。</p>
     <p><b>ターゲットサークル</b>: リール上・中段6マスに出現。サークル内にバレット図柄を<b>目押し</b>で止めると命中、7・BARなら大チャンス。どのマスに止められるかはレバーオン時に抽選され、狙った図柄がサークルの3コマ上〜サークル内に見えたときに押せば引き込みます（ビタ押し不要）。サークル出現時に左リール上段へ緑7を狙い、止まれば1確目（命中チャンス）。<b>色目押しナビ</b>（特化ゾーン・上位AT中のレアベル）は中・右リール中段に指定の7/BARを狙うと大量上乗せ。右のライフルはタップで演出用ギミックが動きます。</p>
     <h3>ゲームフロー</h3>
@@ -736,6 +841,7 @@ const TEMPLATE = (label: string) => `
     <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現。サークル内にバレットで弾痕＋1（1個あたり期待度約10%）、7・BAR停止か弾痕10個で「LAST SHOT」（勝利確定・前半＋5G、ターゲットチャンスのストック抽選）。リプレイ時は中リール上段にボーナス図柄が止まるため、そこにサークルが出れば確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
     <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G, 約50%)。1〜4G目の小役でサークルを貯め、最終Gに貯めた数だけサークルが出現。サークル内にバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚、7なら特化ゾーン）。勝利時は基本100枚（〜300枚）上乗せ。勝利で差枚上乗せ or 特化ゾーン（ナイトレイド／ウォーターパニック）。3勝で上位CZ権利。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
     <p><b>上位CZ ファントムバトル</b>(約50%): 勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
+    <p>裏ボタン: ①ターゲットチャンスのジャッジ（最終G）でレバーオン後にPUSH（P）を押すと勝利時50%、ライフルのトリガー（T）を引くと勝利時80%で台左のバレットランプが光ります（1ゲーム1回）。②ターゲットチャンス突入画面でPUSHを押すと「一発告知」モードに切替（勝利ならジャッジのレバーオンで点灯。もう一度押すと通常に戻る）。③AT中にPUSHでメニューを開き、トリガーを引くとスコープカスタムを切替: カスタムなし → ランプモード（当選をランプでひっそり告知）→ SHOOTINGモード（レア役や当選時にスコープ演出、トリガーを引いて「TARGET CHANCE」が出れば当選濃厚）。④通常時の司令塔・前線基地ステージでは、第2停止までにPUSHでランプが光ればCZ当選濃厚。一度使った裏設定は⚙カスタムでも変更できます。告知は見た目だけで抽選結果は変わりません。</p>
     <p>特殊モード（内部・非表示）: ブレード＝液晶天井が最大500G / チャーム＝CZ当選の一部がAT直撃 / スナイプ＝AT中は常にターゲットチャンス高確 / リーパー＝AT中1戦目が強敵（撃破で上位CZ権利）。どれかに滞在していれば機械割100%超。CZ失敗時やAT終了時に台左の「ITEM」に示唆アイテムが出ます（ビームブレード・VRゴーグル・ロングライフル・黒いハンドガン・バギー＝いずれか）。色は 青＜緑（約50%）＜赤（濃厚）。最後のアイテムは⚙カスタム画面でも確認できます。通常時のリプレイ強フラッシュはリーパー濃厚。引き戻し区間ではスナイプ・リーパーを引き継ぎます。</p>
     <p>天井: AT間1200G / CZ間499G（液晶800G）/ リセット・初回上位CZ失敗後256G。AT終了後50Gは引き戻し区間。</p>
     <p class="close">タップで閉じる</p>

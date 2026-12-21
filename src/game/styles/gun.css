@@ -24,7 +24,7 @@
 .m-gun .cab-tools button { width: 52px; height: 46px; font-size: 22px; border-radius: 10px; background: #1a1c1e; color: #fff; border: 1px solid #666; }
 
 .m-gun .cab-main { position: relative; height: 770px; display: flex; padding: 0 22px; }
-.m-gun .side-l { width: 74px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 360px; }
+.m-gun .side-l { width: 74px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-top: 290px; }
 .m-gun .trophy { width: 54px; height: 70px; border-radius: 8px; background: #1a1c1e; border: 2px solid #444; position: relative; }
 .m-gun .trophy::before { content: ''; position: absolute; left: 12px; top: 10px; width: 30px; height: 30px; border-radius: 0 0 15px 15px; background: #333; }
 .m-gun .trophy::after { content: ''; position: absolute; left: 20px; top: 42px; width: 14px; height: 18px; background: #333; box-shadow: 0 8px 0 -2px #333; }
@@ -184,3 +184,17 @@
 .m-gun .item-box.pop { animation: gun-item-pop .9s ease-out; }
 @keyframes gun-item-pop { 0% { transform: scale(1.6); filter: brightness(2.5); } 100% { transform: scale(1); filter: none; } }
 .m-gun .item-last { font-weight: 800; color: #ffe0a0; }
+/* バレットランプ（裏ボタン・告知用） */
+.m-gun .b-lamp { width: 30px; height: 54px; margin: 0 auto 6px; border-radius: 15px 15px 5px 5px; background: linear-gradient(90deg, #2a2620, #5a5040 45%, #1c1914); border: 2px solid #3a342a; box-shadow: inset 0 -10px 0 #3a3226; }
+.m-gun .b-lamp.on { animation: gun-blamp 2.4s ease-out forwards; }
+.m-gun .b-lamp.on[data-c="rainbow"] { background: linear-gradient(180deg, #ff3b3b, #ffb020, #fff03a, #3aff9a, #3ad8ff, #b04aff); box-shadow: 0 0 18px #fff, 0 0 34px #ffd23f; border-color: #fff; }
+.m-gun .b-lamp.on[data-c="gold"] { background: linear-gradient(90deg, #a06a00, #fff0a0 45%, #c08a10); box-shadow: 0 0 18px #ffd23f, 0 0 30px #ff9a1f; border-color: #fff0a0; }
+.m-gun .b-lamp.on[data-c="green"] { background: linear-gradient(90deg, #0a6a3a, #b0ffd8 45%, #1a8a4a); box-shadow: 0 0 14px #3aff9a; border-color: #b0ffd8; }
+@keyframes gun-blamp { 0% { filter: brightness(3); transform: scale(1.25); } 12% { filter: brightness(1.6); transform: scale(1); } 100% { filter: brightness(1.1); } }
+/* AT中 PUSHメニュー */
+.m-gun .at-menu { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); min-width: 300px; padding: 12px 18px; border-radius: 8px;
+  background: rgba(8, 12, 14, .9); border: 2px solid #ff8a1f; color: #fff; text-align: center; z-index: 5; display: none; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+.m-gun .at-menu.show { display: block; }
+.m-gun .at-menu h4 { margin: 0 0 6px; font: 900 16px sans-serif; letter-spacing: .3em; color: #ffcf80; }
+.m-gun .at-menu p { margin: 4px 0; font-size: 15px; } .m-gun .at-menu b { color: #ffd23f; }
+.m-gun .at-menu small { color: #aab; font-size: 11px; }
