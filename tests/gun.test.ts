@@ -8,6 +8,7 @@ import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS
 const find = (ok: (w: string[]) => boolean) => { const L = IRON_REELS.len; for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) { const e = evaluate([a, b, c], IRON_REELS); if (ok(e.wins)) return [a, b, c]; } throw new Error('not found'); };
 const NO_WIN = find(w => w.length === 0);
 const BELL = find(w => w.length === 1 && w[0] === 'BL');
+const RP = (() => { const L = IRON_REELS.len; for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) { const e = evaluate([a, b, c], IRON_REELS); if (e.replay && e.pay === 0) return [a, b, c]; } throw new Error('no replay'); })();
 const dec = (st: MState, acts: Decision['acts'], role: Decision['role'] = 'NONE', extra: Partial<Decision> = {}): Decision =>
   ({ role, tier: null, flag: null, newFlag: false, flagAt: false, freeze: false, bet: 3, mode: st.mode, navi: null, aim: null, circles: null, acts, ...extra });
 const base = (p: Partial<MState>): MState => ({ ...initialState(), shortCeil: false, czGoal: 500, ...p });
@@ -386,5 +387,20 @@ describe('IRON SIGHT 特殊モード（GGO相当）', () => {
       const it = r.events.find(e => e.t === 'ITEM') as { color: string } | undefined;
       if (it) expect(it.color).not.toBe('red');
     }
+  });
+});
+
+describe('IRON SIGHT 差枚計算（リプレイ）', () => {
+  it('AT中: リプレイ成立Gも連続リプレイも差枚±0、リプレイ後のベルは純増6枚', () => {
+    let st = base({ mode: 'AT', remain: 100, scAt: 999, chainNet: 0 });
+    const play = (stops: number[], bet: number) => { const r = applyStops(st, dec(st, [], 'NONE', { bet }), stops, () => 0.99); st = r.state; };
+    play(RP, 3);   // リプレイ成立（3枚投入→3枚相当の払出）
+    expect(st.remain).toBe(100); expect(st.chainNet).toBe(0);
+    play(RP, 0); play(RP, 0);   // 連続リプレイ
+    expect(st.remain).toBe(100); expect(st.chainNet).toBe(0);
+    play(BELL, 0);   // 再遊技でベル（3枚投入扱い・9枚払出）
+    expect(st.remain).toBe(94); expect(st.chainNet).toBe(6);
+    play(NO_WIN, 3);
+    expect(st.remain).toBe(97); expect(st.chainNet).toBe(3);
   });
 });

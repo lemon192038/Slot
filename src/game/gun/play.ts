@@ -240,7 +240,7 @@ export class MachineScreen {
     this.$('.cabinet').dataset.mode = s.mode;
     const chain = CHAIN.includes(s.mode);
     this.$('.ib-l').textContent = chain ? `LAST ${Math.max(0, s.remain)}枚` : `GAME ${s.lcdG}G`;
-    this.$('.ib-r').textContent = chain ? `TOTAL ${s.chainGot}枚` : `Result ${s.sinceHit}G`;
+    this.$('.ib-r').textContent = chain ? `TOTAL ${s.chainNet >= 0 ? '+' : ''}${s.chainNet}枚` : `Result ${s.sinceHit}G`;
     if (!this.lampHold) this.$('.cabinet').dataset.lamp = s.mode === 'NORMAL' && s.high > 0 ? 'pink' : LAMP[s.mode] ?? 'red';
     this.$('.cabinet').classList.toggle('pullback', s.mode === 'NORMAL' && s.pullback > 0);
     const st = this.stats;

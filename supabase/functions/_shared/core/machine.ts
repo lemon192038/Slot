@@ -60,6 +60,8 @@ export interface MState {
   chainNet: number;     // 有利区間（AT連チャン中）の差枚
   chainGot: number;     // 獲得枚数表示用（払出合計）
   replay: boolean;      // 次ゲームはリプレイ（ベット不要）
+  /** 差枚計算: 直前のリプレイを計上済みか（チェーン合計用 / 残り差枚用） */
+  rpC?: boolean; rpR?: boolean;
   lastAdd: number;
 }
 
@@ -269,8 +271,12 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
   s.games++; s.sinceHit++; s.replay = ev.replay; s.lastAdd = 0;
   s.flag = d.flag; s.flagAt = d.flagAt;
   const inBonus0 = s.mode === 'BIG' || s.mode === 'REG';
-  if (CHAIN_MODES.includes(s.mode) || (inBonus0 && CHAIN_MODES.includes(s.bonusAfter))) { s.chainNet += pay - d.bet; s.chainGot += pay; }
-  if (CONSUME.includes(d.mode)) s.remain -= pay - d.bet;
+  // 差枚は「リプレイ＝3枚投入・3枚払出」で計上（連続リプレイは±0）
+  const rpVal = ev.replay ? BET : 0;
+  const inChain = CHAIN_MODES.includes(s.mode) || (inBonus0 && CHAIN_MODES.includes(s.bonusAfter)), inConsume = CONSUME.includes(d.mode);
+  if (inChain) { s.chainNet += pay + rpVal - (d.bet || (st0.rpC ? BET : 0)); s.chainGot += pay; }
+  if (inConsume) s.remain -= pay + rpVal - (d.bet || (st0.rpR ? BET : 0));
+  s.rpC = ev.replay && inChain; s.rpR = ev.replay && inConsume;
   if (d.newFlag && d.flag) events.push({ t: 'BONUS_FLAG', kind: d.flag });
 
   const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;

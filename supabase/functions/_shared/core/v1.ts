@@ -41,6 +41,8 @@ export interface MState {
   chainNet: number;     // 有利区間（AT連チャン中）の差枚
   chainGot: number;     // 獲得枚数表示用（払出合計）
   replay: boolean;      // 次ゲームはリプレイ（ベット不要）
+  /** 差枚計算: 直前のリプレイを計上済みか */
+  rpC?: boolean;
   lastAdd: number;
 }
 
@@ -203,7 +205,8 @@ export function applyStops(st0: MState, d: Decision, stops: number[], rng: Rng):
   s.games++; s.sinceHit++; s.replay = ev.replay; s.lastAdd = 0;
   s.flag = d.flag; s.flagAt = d.flagAt;
   const inChain0 = CHAIN_MODES.includes(s.mode) || (s.bonusAfter !== 'NORMAL' && (s.mode === 'BIG' || s.mode === 'REG'));
-  if (inChain0) { s.chainNet += pay - d.bet; s.chainGot += pay; }
+  if (inChain0) { s.chainNet += pay + (ev.replay ? BET : 0) - (d.bet || (st0.rpC ? BET : 0)); s.chainGot += pay; }
+  s.rpC = ev.replay && inChain0;
   if (d.newFlag && d.flag) events.push({ t: 'BONUS_FLAG', kind: d.flag });
 
   const addGames = (n: number) => { s.atGames += n; s.lastAdd += n; events.push({ t: 'ADD', n }); };

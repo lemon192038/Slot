@@ -90,6 +90,8 @@ export interface MState {
   ggo: Special | null; ggoInit: boolean; ggoBoss: boolean; ggoPb: boolean; scBoss: boolean; item: { kind: ItemKind; color: ItemColor } | null;
   chainGot: number; chainNet: number;
   replay: boolean; lastAdd: number;
+  /** 差枚計算: 直前のリプレイを3枚の払出として計上済みか（チェーン合計用 / 残り差枚用） */
+  rpC?: boolean; rpR?: boolean;
 }
 
 export const initialState = (): MState => ({
@@ -485,8 +487,12 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
   const has = <T extends Act['t']>(t: T) => d.acts.find(a => a.t === t) as Extract<Act, { t: T }> | undefined;
   const pay = ev.pay + (d.mode === 'UAT' && ev.wins.includes('BL') ? UAT_BELL_BONUS : 0);
   s.games++; s.replay = ev.replay; s.lastAdd = 0;
-  if (CHAIN_MODES.includes(d.mode)) { s.chainNet += pay - d.bet; s.chainGot += pay; }
-  if (CONSUME.includes(d.mode)) s.remain -= pay - d.bet;
+  // 差枚はホールのデータ機と同じく「リプレイ＝3枚投入・3枚払出」で計上（リプレイ成立Gは±0、再遊技Gは3枚投入）
+  const rpVal = ev.replay ? BET : 0;
+  const inChain = CHAIN_MODES.includes(d.mode), inConsume = CONSUME.includes(d.mode);
+  if (inChain) { s.chainNet += pay + rpVal - (d.bet || (st0.rpC ? BET : 0)); s.chainGot += pay; }
+  if (inConsume) s.remain -= pay + rpVal - (d.bet || (st0.rpR ? BET : 0));
+  s.rpC = ev.replay && inChain; s.rpR = ev.replay && inConsume;
 
   const si = Math.min(5, Math.max(0, setting - 1));
   // サークルの命中は実際の停止形で決まる（抽選はサークルの配置と停止制御で命中数を実現する）
