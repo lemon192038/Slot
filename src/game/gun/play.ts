@@ -100,8 +100,15 @@ export class MachineScreen {
   private async darkness(ms: number) { this.lamp('off', ms); this.lcd.blackout(ms); this.reels.setFlash('dark', ms); sound.bgm('NONE'); await sleep(ms); }
 
   /** 筐体ランプを一時的に別色にする（off=消灯） */
+  /** 虹スイープ（筐体全体を虹の帯が走る）＋きらめき音 */
+  private rbSweep(twice = false) {
+    const el = this.$('.rb-sweep');
+    el.classList.remove('go', 'twice'); void el.offsetWidth; el.classList.add('go'); if (twice) el.classList.add('twice');
+    sound.sparkle(twice ? 10 : 7, 1047);
+  }
   private lamp(color: string, ms: number) {
     const cab = this.$('.cabinet');
+    if (color === 'rainbow' && cab.dataset.lamp !== 'rainbow') this.rbSweep(ms >= 2400);
     this.lampHold = true; cab.dataset.lamp = color;
     clearTimeout(this.lampT);
     this.lampT = window.setTimeout(() => { this.lampHold = false; if (this.st) this.refresh(); }, ms);
@@ -589,7 +596,7 @@ export class MachineScreen {
           // 前兆バトル: VS → WIN → CZタイトル
           const [en] = ENEMIES[Math.floor(Math.random() * ENEMIES.length)];
           L.vs(RAY, en, 1700); sound.cutin(); await sleep(1700);
-          L.win('CZ突入!!'); this.lamp('gold', 2000); this.blinkCab(); sound.fanfare('small'); this.vibe([60, 40, 60]); await sleep(1800);
+          L.win('CZ突入!!'); this.lamp('rainbow', 2000); this.blinkCab(); sound.fanfare('small'); this.vibe([60, 40, 60]); await sleep(1800);
           L.flare('#3aff9a'); this.lamp('green', 1800); L.say(RAY, line('CZ'), 3000);
           L.cutin('SQUAD FIGHT', this.cc('#3ad8ff'), e.why === '規定ゲーム数' ? '前半10G＋ジャッジ4G  成功期待度 約55%' : `${e.why}契機! 成功期待度 約55%`); sound.cutin(); sound.bgm('CZ'); await sleep(1600); break;
         }
@@ -605,7 +612,7 @@ export class MachineScreen {
         case 'EP_START': L.title('荒野の一騎討ち', '40G後 IRON RUSH確定!!', '#c060ff', 3000); sound.fanfare('at'); await sleep(2800); break;
         case 'AT_START':
           if (e.why !== 'セット継続' && e.why !== 'ストック' && e.why !== '裏継続') { L.atTitle('IRON RUSH', '差枚数管理型AT  純増約3.6枚/G', false, 2400); this.lamp('red', 2400); await sleep(2300); }
-          this.reels.setFlash('blink', 1500); L.burst('#ff9a1f'); this.lamp('orange', 2000); this.blinkCab(); L.say(RAY, line('AT'), 3000);
+          this.reels.setFlash('rainbow', 1500); L.burst('#ff9a1f'); this.lamp('rainbow', 2600); this.blinkCab(); L.say(RAY, line('AT'), 3000);
           L.title(e.why === 'セット継続' || e.why === 'ストック' || e.why === '裏継続' ? 'NEXT SET' : 'IRON RUSH', `初期差枚 ${e.remain}枚!!`, '#ff9a1f', 3200);
           sound.fanfare('at'); await sleep(3000); break;
         case 'STOCK': L.message('セットストック獲得!', '#ffd23f', 1500); await sleep(600); break;
@@ -623,7 +630,7 @@ export class MachineScreen {
         }
         case 'SC_END':
           if (e.win) {
-            L.stamp(Math.random() < 0.5 ? 'HEAD SHOT' : 'THE END', '#ffffff', 1000); this.lamp('gold', 1000); this.lcd.flash('#fff', 120); await sleep(900);
+            L.stamp(Math.random() < 0.5 ? 'HEAD SHOT' : 'THE END', '#ffffff', 1000); this.lamp('rainbow', 1800); this.lcd.flash('#fff', 120); await sleep(900);
             this.reels.setFlash('rainbow', 1500); this.lamp('rainbow', 2600); this.blinkCab(); L.burst();
             L.win(e.reward === 'COIN' ? `差枚 +${e.n}枚` : `特化ゾーン ${SP_NAMES[e.reward]}!!`);
             sound.fanfare('at'); this.vibe([80, 50, 80]); await sleep(2600);
@@ -633,7 +640,7 @@ export class MachineScreen {
         case 'PB_RIGHT': L.title('3 WINS!!', 'ファントムバトル権利獲得!!', 'rainbow', 3000); sound.fanfare('uat'); await sleep(2800); break;
         case 'LAC_START': this.lamp('gold', 1500); L.cutin('LAST CHANCE', '#ffd23f', 'レア役で継続CHANCE!?'); sound.cutin(); await sleep(1500); break;
         case 'SP_START': L.burst('#9a4aff'); this.lamp('purple', 2800); this.blinkCab(); L.title(SP_NAMES[e.kind], '上乗せ特化ゾーン突入!!', e.kind === 'BE' ? 'rainbow' : '#7a4aff', 2800); sound.fanfare('uat'); await sleep(2600); break;
-        case 'SP_END': L.result(SP_NAMES[e.kind], e.got); this.lamp('gold', 2600); sound.fanfare('small'); await sleep(2700); break;
+        case 'SP_END': L.result(SP_NAMES[e.kind], e.got); this.lamp('rainbow', 2600); sound.fanfare('small'); await sleep(2700); break;
         case 'PB_START': L.flare('#d070ff'); this.lamp('purple', 1800); L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? 'ULTIMA! 勝率大幅アップ' : '上位ATをかけた5G  勝利期待度 約50%'); sound.cutin(); await sleep(1500);
           L.say('ファントム', 'その銃で、俺を撃てるか？', 2400, true); await sleep(1300); L.say(RAY, line('PB'), 2400); await sleep(600); break;
         case 'PB_END':
@@ -665,8 +672,8 @@ export class MachineScreen {
     void d;
     if (charge > 0) { L.bigAdd(charge, 'G'); sound.add(); this.lamp('cyan', 1400); await sleep(1300); }
     if (adds > 0) {
-      L.bigAdd(adds, '枚'); sound.add(); this.lamp(adds >= 300 ? 'rainbow' : adds >= 100 ? 'gold' : adds >= 50 ? 'red' : 'purple', 1600);
-      if (adds >= 100) { this.reels.setFlash('gold', 1200); this.blinkCab(); }
+      L.bigAdd(adds, '枚'); sound.add(); this.lamp(adds >= 100 ? 'rainbow' : adds >= 60 ? 'gold' : adds >= 50 ? 'red' : 'purple', 1600);
+      if (adds >= 100) { this.reels.setFlash('rainbow', 1400); this.blinkCab(); }
       await sleep(1300);
     }
   }
@@ -862,7 +869,7 @@ const PULL_FX = `<div class="pull-fx"><div class="pf-dim"></div><div class="pf-b
 
 const TEMPLATE = (label: string) => `
 <div class="cabinet-holder">
- <div class="cabinet" data-mode="NORMAL">
+ <div class="cabinet" data-mode="NORMAL"><i class="rb-sweep"></i>
   <div class="cab-head">
     <div class="spk l"><i></i><i></i></div>
     <div class="light-bar"></div>
@@ -874,7 +881,7 @@ const TEMPLATE = (label: string) => `
   <div class="cab-main">
     <div class="side-l"><div class="b-lamp" title="バレットランプ"></div><div class="trophy" title="トロフィー"></div><div class="item-box" title="示唆アイテム"><i></i><label>ITEM</label></div><div class="bullet-box"><div class="bullets"></div><label>BULLET</label></div></div>
     <div class="screen">
-      <i class="led l"></i><i class="led r"></i>
+      <i class="led l"></i><i class="led r"></i><i class="rb-frame"></i>
       <canvas class="lcd"></canvas><div class="at-menu"></div>${PULL_FX}
       <div class="infobar"><span class="ib-l"></span><span class="ib-r"></span></div>
       <div class="reel-window"><canvas class="reels"></canvas><canvas class="reel-ov"></canvas></div>
