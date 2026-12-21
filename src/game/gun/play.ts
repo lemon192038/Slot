@@ -91,6 +91,7 @@ export class MachineScreen {
   private ura: { kind: 'JUDGE' | 'CZ' | 'SHOOT'; win: boolean; used: boolean } | null = null;
   private scIntro = false;      // ターゲットチャンス突入画面の表示中
   private atMenu = false;       // AT中 PUSHメニュー表示中
+  private fireT = 0;
   private saveCustom() { localStorage.setItem(CUSTOM_KEY, JSON.stringify(this.custom)); }
   /** カットインの配色（CUTE はピンク系） */
   private cc(col: string) { return this.custom.cut === 'CUTE' ? (col === '#3ad8ff' ? '#ff8ad8' : col === '#3aff9a' ? '#ffb0e8' : '#ff5ab4') : col; }
@@ -315,7 +316,7 @@ export class MachineScreen {
   /** ライフル型ギミック: ジャッジゲームの裏ボタン（80%）／スコープ演出の発砲／AT中メニューの切替 */
   private trigger() {
     const r = this.$('.rifle');
-    r.classList.add('fire'); setTimeout(() => r.classList.remove('fire'), 300);
+    r.classList.remove('fire'); void r.offsetWidth; r.classList.add('fire'); clearTimeout(this.fireT); this.fireT = window.setTimeout(() => r.classList.remove('fire'), 450);
     sound.hit(); this.lcd.flash('#ffe0a0', 120);
     if (this.atMenu) {
       const order: Custom['scope'][] = ['NONE', 'LAMP', 'SHOOT'];
@@ -777,16 +778,58 @@ export class MachineScreen {
 }
 
 const RIFLE_SVG = `<svg viewBox="0 0 120 420" xmlns="http://www.w3.org/2000/svg">
-  <rect x="50" y="0" width="12" height="150" rx="3" fill="#3a3d40"/>
-  <rect x="46" y="0" width="20" height="18" rx="4" fill="#202224"/>
-  <rect x="30" y="140" width="52" height="40" rx="6" fill="#2c2f33"/>
-  <rect x="64" y="96" width="34" height="72" rx="14" fill="#1b1d20" stroke="#c98a2b" stroke-width="3"/>
-  <circle cx="81" cy="104" r="9" fill="#9fd8ff" stroke="#111" stroke-width="3"/>
-  <rect x="26" y="176" width="60" height="120" rx="8" fill="#6b5a3a"/>
-  <rect x="26" y="176" width="60" height="16" fill="#4a3d26"/>
-  <path d="M34 296 L80 296 L96 410 L52 410 Z" fill="#5a4a2e"/>
-  <rect x="40" y="226" width="12" height="46" rx="4" fill="#1b1d20"/>
-  <path d="M52 250 q18 6 6 30" stroke="#c98a2b" stroke-width="5" fill="none" class="trig"/>
+  <defs>
+    <linearGradient id="rfMetal" x1="0" x2="1"><stop offset="0" stop-color="#1a1c1f"/><stop offset=".28" stop-color="#6d737b"/><stop offset=".42" stop-color="#d9dee4"/><stop offset=".55" stop-color="#7a8088"/><stop offset="1" stop-color="#15171a"/></linearGradient>
+    <linearGradient id="rfDark" x1="0" x2="1"><stop offset="0" stop-color="#0c0d0f"/><stop offset=".35" stop-color="#3a3e44"/><stop offset=".5" stop-color="#5d636b"/><stop offset="1" stop-color="#0e0f11"/></linearGradient>
+    <linearGradient id="rfStock" x1="0" x2="1"><stop offset="0" stop-color="#3b2a16"/><stop offset=".3" stop-color="#8a6a3e"/><stop offset=".45" stop-color="#c9a46a"/><stop offset=".62" stop-color="#7a5a32"/><stop offset="1" stop-color="#2a1c0e"/></linearGradient>
+    <linearGradient id="rfGrain" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".5" stop-color="#000" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <radialGradient id="rfLens" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#e8fbff"/><stop offset=".3" stop-color="#5fc8ff"/><stop offset=".75" stop-color="#0a3a6a"/><stop offset="1" stop-color="#020814"/></radialGradient>
+    <linearGradient id="rfBrass" x1="0" x2="1"><stop offset="0" stop-color="#6a4410"/><stop offset=".45" stop-color="#ffd98a"/><stop offset="1" stop-color="#7a5012"/></linearGradient>
+    <radialGradient id="rfFlash" cx=".5" cy=".8" r=".6"><stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#ffe27a"/><stop offset=".7" stop-color="#ff7a10" stop-opacity=".7"/><stop offset="1" stop-color="#ff3a00" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g class="rf-flash"><path d="M60 -4 L74 -40 L64 -18 L60 -56 L56 -18 L46 -40 Z" fill="url(#rfFlash)"/><ellipse cx="60" cy="-10" rx="16" ry="12" fill="url(#rfFlash)"/></g>
+  <!-- 銃身・マズルブレーキ -->
+  <rect x="54" y="10" width="12" height="150" rx="3" fill="url(#rfMetal)"/>
+  <rect x="50" y="0" width="20" height="24" rx="3" fill="url(#rfDark)"/>
+  <rect x="50" y="6" width="20" height="3" fill="#000" opacity=".7"/><rect x="50" y="14" width="20" height="3" fill="#000" opacity=".7"/>
+  <!-- ハンドガード -->
+  <rect x="47" y="96" width="26" height="70" rx="5" fill="url(#rfDark)"/>
+  <g fill="#000" opacity=".55"><rect x="51" y="104" width="18" height="4" rx="2"/><rect x="51" y="116" width="18" height="4" rx="2"/><rect x="51" y="128" width="18" height="4" rx="2"/><rect x="51" y="140" width="18" height="4" rx="2"/><rect x="51" y="152" width="18" height="4" rx="2"/></g>
+  <!-- バイポッド -->
+  <path d="M48 120 L28 168 M48 124 L36 172" stroke="url(#rfMetal)" stroke-width="4" stroke-linecap="round"/>
+  <!-- レシーバー -->
+  <rect x="42" y="164" width="36" height="78" rx="6" fill="url(#rfMetal)"/>
+  <rect x="42" y="164" width="36" height="78" rx="6" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="1.5"/>
+  <rect x="46" y="170" width="2" height="66" fill="#fff" opacity=".35"/>
+  <!-- スコープ（右側＝銃の上面） -->
+  <rect x="80" y="170" width="6" height="12" fill="url(#rfDark)"/><rect x="80" y="222" width="6" height="12" fill="url(#rfDark)"/>
+  <rect x="84" y="128" width="22" height="130" rx="10" fill="url(#rfDark)"/>
+  <rect x="82" y="120" width="26" height="22" rx="7" fill="url(#rfDark)"/>
+  <rect x="83" y="244" width="24" height="20" rx="7" fill="url(#rfDark)"/>
+  <rect x="104" y="186" width="9" height="16" rx="3" fill="url(#rfMetal)"/>
+  <rect x="90" y="134" width="3" height="116" rx="1.5" fill="#fff" opacity=".28"/>
+  <ellipse class="rf-lens" cx="95" cy="124" rx="10" ry="5" fill="url(#rfLens)" stroke="#000" stroke-width="1.5"/>
+  <ellipse cx="91" cy="122.5" rx="3" ry="1.4" fill="#fff" opacity=".9"/>
+  <!-- ボルトハンドル -->
+  <path d="M78 214 L96 226" stroke="url(#rfMetal)" stroke-width="5" stroke-linecap="round"/><circle cx="98" cy="228" r="6" fill="url(#rfMetal)" stroke="#000" stroke-opacity=".5"/>
+  <!-- マガジン -->
+  <rect x="26" y="182" width="18" height="40" rx="3" fill="url(#rfDark)"/>
+  <rect x="28" y="186" width="3" height="32" fill="#fff" opacity=".2"/>
+  <!-- グリップ -->
+  <path d="M42 252 L58 252 L50 316 L28 312 Z" fill="url(#rfStock)"/>
+  <path d="M42 252 L58 252 L50 316 L28 312 Z" fill="url(#rfGrain)"/>
+  <g stroke="#000" stroke-opacity=".25" stroke-width="1"><path d="M38 264 L52 266"/><path d="M36 274 L52 276"/><path d="M34 284 L51 286"/><path d="M32 294 L50 296"/></g>
+  <!-- ストック -->
+  <path d="M44 242 L78 242 L86 396 Q60 414 34 404 L46 300 Z" fill="url(#rfStock)"/>
+  <path d="M44 242 L78 242 L86 396 Q60 414 34 404 L46 300 Z" fill="url(#rfGrain)"/>
+  <path d="M68 250 L74 392" stroke="#fff" stroke-opacity=".22" stroke-width="3" stroke-linecap="round"/>
+  <path d="M46 330 Q62 340 78 330" stroke="#000" stroke-opacity=".3" stroke-width="2" fill="none"/>
+  <path d="M34 404 Q60 414 86 396 L87 408 Q60 426 34 416 Z" fill="#141414"/>
+  <!-- 引き金（支点 40,238）とトリガーガード: 最前面 -->
+  <path d="M42 232 Q10 236 12 262 Q14 280 34 282" stroke="url(#rfMetal)" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M42 232 Q10 236 12 262 Q14 280 34 282" stroke="#fff" stroke-opacity=".25" stroke-width="1.2" fill="none"/>
+  <g class="trig"><path d="M42 236 Q24 238 21 252 Q19 262 26 266 Q28 254 42 247 Z" fill="url(#rfBrass)" stroke="#3a2406" stroke-width="1.2"/><path d="M38 239 Q27 242 24 252" stroke="#fff8d0" stroke-opacity=".8" stroke-width="1.2" fill="none"/></g>
+  <circle cx="41" cy="238" r="2.4" fill="url(#rfMetal)" stroke="#000" stroke-opacity=".6"/>
 </svg>`;
 
 const TEMPLATE = (label: string) => `
