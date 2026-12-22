@@ -206,9 +206,20 @@ describe('IRON SIGHT サークル命中は停止形で決まる', () => {
       const stops = [0, b, c];
       const r = applyStops(st, d, stops, zero);
       const real = circleResult(stops, circles.cells, IRON_REELS);
-      expect(r.events.find(e => e.t === 'CIRCLES')).toEqual({ t: 'CIRCLES', hits: real.hits, sevens: real.sevens });
-      expect(r.state.czPts).toBe(st.czPts + real.hits.length * 50);
-      expect(r.state.czHoles).toBe(real.hits.length);
+      // 抽選で許可していない7はバレット1発分の命中として数える
+      const hits = [...real.hits, ...real.sevens];
+      expect(r.events.find(e => e.t === 'CIRCLES')).toEqual({ t: 'CIRCLES', hits, sevens: [] });
+      expect(r.state.czPts).toBe(st.czPts + hits.length * 30);
+      expect(r.state.czHoles).toBe(hits.length);
+    }
+  });
+  it('サークルの位置は個数で固定（1=中中段 → +右中段 → +中上段 → +右上段 → +左中段 → +左上段）', () => {
+    const exp = [[3], [3, 5], [3, 5, 2], [3, 5, 2, 4], [3, 5, 2, 4, 1], [3, 5, 2, 4, 1, 0]];
+    for (let i = 0; i < 4000; i++) {
+      const mode = (['CZ', 'SC', 'PB', 'SP'] as const)[i % 4];
+      const d = lever(base({ mode, czLeft: CZ_GAMES, scLeft: 1 + (i % 5), scCircles: i % 7, pbLeft: 1 + (i % 3), spKind: 'NB', spLeft: 5, remain: 100 }), 1, Math.random);
+      if (!d.circles || d.circles.cells.length === 0 || d.circles.sym) continue;
+      expect(d.circles.cells).toEqual(exp[d.circles.cells.length - 1]);
     }
   });
   it('抽選で選ぶ命中マスは役ごとの狙えるマスに限られる', () => {

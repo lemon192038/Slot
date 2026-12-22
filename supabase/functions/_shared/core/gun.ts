@@ -116,16 +116,16 @@ export const GSET = {
   zoneP: [0.27, 0.28, 0.275, 0.285, 0.29, 0.32],         // 各チャンスゾーンでの当選率
   direct: [1 / 18091.8, 1 / 14000, 1 / 12000, 1 / 9000, 1 / 7000, 1 / 5000], // AT直撃（特殊モード相当）
   strongChance: [0.155, 0.165, 0.175, 0.185, 0.195, 0.205], // チャンス目のうち強チャンス目の割合（強B相当の設定差）
-  czBase: [0.17, 0.165, 0.18, 0.17, 0.205, 0.20],
-  czHit: [0.10, 0.04],                                   // CZ前半: サークルの「止めてよい」抽選（1個目/2個目以降）        // スクワッドバトル基本勝率（+弾痕）
+  czBase: [0.175, 0.18, 0.195, 0.19, 0.225, 0.22],
+  czHit: [0.05, 0.02],                                   // CZ前半: サークルの「止めてよい」抽選（1個目/2個目以降）        // スクワッドバトル基本勝率（+弾痕）
   czRev: [0.016, 0.055, 0.027, 0.10, 0.039, 0.12],   // 逆転抽選
   theEnd: [1 / 20177.5, 1 / 17000, 1 / 15000, 1 / 12000, 1 / 11000, 1 / 9000], // 確定CZ（ラストショット）
   epRate: [0.10, 0.11, 0.11, 0.12, 0.12, 0.14],        // CZ失敗時の一騎討ち突入率
-  scBase: [0.31, 0.29, 0.295, 0.30, 0.315, 0.295],        // ターゲットチャンス: サークル着地なしでの勝率
-  scHit: [0.10, 0.10, 0.105, 0.11, 0.115, 0.12],         // ターゲットチャンス: サークルあたりの「止めてよい」抽選
+  scBase: [0.15, 0.13, 0.135, 0.14, 0.155, 0.135],        // ターゲットチャンス: サークル着地なしでの勝率
+  scHit: [0.05, 0.05, 0.055, 0.06, 0.065, 0.07],         // ターゲットチャンス: サークルあたりの「止めてよい」抽選
   cont: [0.060, 0.065, 0.066, 0.077, 0.100, 0.090],    // AT終了時のセット継続
   ura: [0.02, 0.02, 0.025, 0.03, 0.03, 0.035],           // 裏継続モード移行（AT初当たり時）
-  pbBase: [0.17, 0.17, 0.175, 0.18, 0.18, 0.18],        // ファントムバトル基本勝率（+ポイント）
+  pbBase: [0.12, 0.12, 0.125, 0.13, 0.13, 0.13],        // ファントムバトル基本勝率（+ポイント）
   blade: [0.050, 0.052, 0.054, 0.059, 0.070, 0.085],   // 上位CZ勝利時のブレイドエンド選択率
   blade5: [0.102, 0.105, 0.11, 0.115, 0.125, 0.25],  // ブレードモード移行（設定変更後・AT終了後）
   charm: [0.02, 0.02, 0.025, 0.03, 0.035, 0.04],
@@ -140,7 +140,7 @@ const CHARGE_N: Record<Role, number> = { NONE: 2, RP: 3, BELL_1: 5, BELL_2: 5, B
 const CZ_RATE = 0.00185;   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇（毎G出現のサークル込みで成功率約55%に調整）
 const CZ_SEVEN_P = 0.0015;
 const CZ_RP_SEVEN = 0.06;   // CZ前半: リプレイ時に中リール上段へサークル（ボーナス図柄停止）
-const HOLE_PTS = 50;        // 弾痕1個のポイント（期待度 約+10%）
+const HOLE_PTS = 30;        // 弾痕1個のポイント（期待度 約+10%）
 export const THE_END_HOLES = 10;
 const SC_SEVEN_P = 0.012;   // ターゲットチャンスのジャッジ: サークルあたりの7許可   // CZ前半: サークル内ボーナス図柄（勝利確定）   // スクワッドバトル: 弾痕ポイント1あたりの勝率上昇
 const BTL_RATE = 0.003;  // ターゲットチャンス／ファントムバトル
@@ -204,7 +204,6 @@ export const AIM_AVOID_NAVI: Partial<Record<Role, number[]>> = { BELL_1: [0, 1],
  */
 export const AIM_FREE_BELL = { hit: [2], seven: [5], avoid: [0, 1, 4] };
 const freeBell = (role: Role, chain: boolean) => chain && PUSH_BELL[role] !== undefined;
-const avoidable = (role: Role, chain: boolean) => freeBell(role, chain) ? AIM_FREE_BELL.avoid : (chain && AIM_AVOID_NAVI[role]) || AIM_AVOID[role];
 const shuffle = (rng: Rng, a: number[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /**
@@ -212,29 +211,22 @@ const shuffle = (rng: Rng, a: number[]) => { for (let i = a.length - 1; i > 0; i
  * 命中は精算時に実際の停止形から数えるので、配置で抽選結果（命中数）を実現する。左上段(0)は6個出現時のみ。
  * must: 必ず含めるマス（CZの中リール中段）。置けるマスが足りなければサークルは減る。
  */
-function placeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: number, sevens: number, red: boolean, must: number | null = null): Circles {
-  const pool = shuffle(rng, n >= 6 ? [0, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5]);
-  const cells: number[] = [], hitCells: number[] = [], sevCells: number[] = [];
-  const take = (c: number) => { if (!cells.includes(c)) cells.push(c); };
+function placeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: number, sevens: number, red: boolean, _must: number | null = null): Circles {
+  void rng; void _must;
+  // 出現位置は個数で固定: 1個=中リール中段 → 2個=+右中段 → 3個=+中上段 → 4個=+右上段 → 5個=+左中段 → 6個=+左上段(プレミアム)
+  // 役の停止形で外せないマスにもサークルは出る（そこに止まったバレットは命中、計画外の7はバレット扱い: 精算参照）
+  const cells = CIRCLE_ORDER.slice(0, Math.max(1, Math.min(6, n)));
   const fb = freeBell(role, chain);
-  const canHit = (c: number) => (fb ? AIM_FREE_BELL.hit : AIM_HIT[role]).includes(c), canSeven = (c: number) => (fb ? AIM_FREE_BELL.seven : AIM_SEVEN[role]).includes(c), canAvoid = (c: number) => avoidable(role, chain).includes(c);
-  if (must !== null) {
-    // 優先マス: 命中予定なら命中に。外せず命中にもできないマス（役の停止形で7が止まりうる）には置かない
-    if (sevens > 0 && canSeven(must)) { sevCells.push(must); sevens--; take(must); }
-    else if (hits > 0 && canHit(must)) { hitCells.push(must); hits--; take(must); }
-    else if (canAvoid(must)) take(must);
-  }
-  for (const c of pool) { if (cells.length >= n || sevens <= 0) break; if (!cells.includes(c) && canSeven(c)) { take(c); sevCells.push(c); sevens--; } }
-  for (const c of pool) { if (cells.length >= n || hits <= 0) break; if (!cells.includes(c) && canHit(c)) { take(c); hitCells.push(c); hits--; } }
-  for (const c of pool) { if (cells.length >= n) break; if (!cells.includes(c) && canAvoid(c)) take(c); }
-  // 左上段のプレミアムマスは6個そろったときだけ
-  if (cells.includes(0) && cells.length < 6) {
-    const drop = (a: number[]) => a.filter(c => c !== 0);
-    const h = drop(hitCells), sv = drop(sevCells);
-    return { cells: drop(cells), hits: h, sevens: sv, red, tol: AIM_TOL, g7: h.length + sv.length > 0 };
+  const canHit = (c: number) => (fb ? AIM_FREE_BELL.hit : AIM_HIT[role]).includes(c), canSeven = (c: number) => (fb ? AIM_FREE_BELL.seven : AIM_SEVEN[role]).includes(c);
+  const hitCells: number[] = [], sevCells: number[] = [];
+  for (const c of cells) {
+    if (sevens > 0 && canSeven(c)) { sevCells.push(c); sevens--; }
+    else if (hits > 0 && canHit(c)) { hitCells.push(c); hits--; }
   }
   return { cells, hits: hitCells, sevens: sevCells, red, tol: AIM_TOL, g7: hitCells.length + sevCells.length > 0 };
 }
+/** サークルの出現順（セル番号 = リール×2 + 段: 0=上段, 1=中段） */
+export const CIRCLE_ORDER = [3, 5, 2, 4, 1, 0];
 function makeCircles(rng: Rng, role: Role, chain: boolean, n: number, hits: number, sevens = 0, red = false): Circles {
   return placeCircles(rng, role, chain, n, hits, sevens, red);
 }
@@ -381,7 +373,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   } else if (mode === 'SC') {
     if (st.scLeft > 1) {
       // 前半: 小役でサークルを獲得（レア役は複数）
-      const n = strong ? 3 : weak ? 2 : role === 'BELL_CMN' ? 1 : isBell(role) ? (rng() < 0.5 ? 1 : 0) : role === 'RP' && rng() < 0.3 ? 1 : 0;
+      const n = strong ? 3 : weak ? 2 : role === 'BELL_CMN' ? 1 : isBell(role) ? (rng() < 0.3 ? 1 : 0) : role === 'RP' && rng() < 0.15 ? 1 : 0;
       if (n) acts.push({ t: 'SC_CIRCLE', n });
     } else {
       // ジャッジG: 貯めたサークルが出現。止めてよいマスにバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚）
@@ -430,7 +422,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       const hits = (rng() < (red ? 0.6 : 0.35) ? 1 : 0) + (strong ? 1 : 0);
       const seven = rng() < (red ? 0.03 : 0.015) ? 1 : 0;
       circles = makeCircles(rng, role, true, n, hits, seven, red);
-      const per = k === 'NB' ? 20 : k === 'UNB' ? 35 : 50;
+      const per = k === 'NB' ? 12 : k === 'UNB' ? 20 : 30;
       const sv = k === 'WP' ? 200 : k === 'UNB' ? 300 : 100;
       const base = k === 'NB' ? 2 : k === 'UNB' ? 5 : 20;
       // 命中分（バレット×per、7×sv）は停止形から精算する
@@ -506,6 +498,11 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
   const si = Math.min(5, Math.max(0, setting - 1));
   // サークルの命中は実際の停止形で決まる（抽選はサークルの配置と停止制御で命中数を実現する）
   const circ = d.circles ? circleResult(stops, d.circles.cells, IRON_REELS, d.circles.sym) : { hits: [] as number[], sevens: [] as number[] };
+  // サークル位置は個数で固定のため、役の停止形で7が止まってしまうマスがある。抽選で許可していない7はバレット1発分の命中として扱う
+  if (d.circles && !d.circles.sym) {
+    const extra = circ.sevens.filter(c => !d.circles!.sevens.includes(c));
+    if (extra.length) { circ.sevens = circ.sevens.filter(c => d.circles!.sevens.includes(c)); circ.hits = [...circ.hits, ...extra]; }
+  }
   if (d.circles) events.push({ t: 'CIRCLES', hits: circ.hits, sevens: circ.sevens });
   const addCoins = (n: number, kind?: 'BREAK' | 'BIG') => {
     if (n <= 0) return;
@@ -696,7 +693,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     }
     case 'PB': {
       s.pbLeft--;
-      s.pbPts += PTS[d.role] + circ.hits.length * 25 + circ.sevens.length * 200;
+      s.pbPts += PTS[d.role] + circ.hits.length * 12 + circ.sevens.length * 200;
       const r0 = has('PB_RESULT');
       const r = r0 && { ...r0, win: r0.u === undefined ? r0.win : r0.win || r0.u < Math.min(0.95, (r0.b ?? 0) + s.pbPts * BTL_RATE) };
       if (s.pbLeft <= 0 && r) {
