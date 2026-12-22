@@ -165,6 +165,15 @@ export class Sound {
     this.tone(70, 1.2, { type: 'sine', vol: 0.4, slide: 0.5, wet: 0.5 });
     this.noise(0.7, 0.18, 0.05, 1200, 0.9, 6000, 'bandpass', 0.5);
   }
+  /** ヒビが走る音（乾いたピシッ） */
+  crack(when = 0) { this.noise(0.05, 0.35, when, 5000, 0.8, 0, 'highpass', 0.3); this.tone(2600 + Math.random() * 1400, 0.04, { type: 'square', vol: 0.05, when, slide: 0.5 }); }
+  /** 粉砕（ガラス・金属片が砕け散る）＋低音の衝撃＋きらめき */
+  shatter() {
+    this.boom(0.8, 0, 1.0);
+    this.noise(0.6, 0.45, 0, 4500, 0.6, 0, 'highpass', 0.5);
+    for (let i = 0; i < 14; i++) this.tone(2200 + Math.random() * 3800, 0.12, { type: 'triangle', vol: 0.05, when: 0.03 + i * 0.035, wet: 0.5, pan: Math.random() * 1.2 - 0.6 });
+    this.sparkle(10, 1568);
+  }
   add() { [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.3, { type: 'triangle', vol: 0.12, when: i * 0.06, wet: 0.4, pan: (i - 1.5) * 0.3 })); this.boom(0.3, 0, 0.5); }
   premium() { this.riser(2.4); this.tone(55, 2.6, { type: 'sawtooth', vol: 0.25, slide: 0.6, cutoff: 400 }); this.boom(0.8, 2.4, 1.6); }
   fanfare(kind: 'big' | 'at' | 'uat' | 'reg' | 'small' = 'at') {

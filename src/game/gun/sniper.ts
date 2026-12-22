@@ -3,7 +3,7 @@
 // → 「撃て!」→ 画面スライドで引き金 → 3カメ（一人称・三人称・正面）で発射 → 回転しながら空気を裂いて飛ぶ弾
 // → 報酬の文字を弾が貫通して終わり
 import { sound } from '../audio.ts';
-import { glyphHTML } from './win3d.ts';
+import { glyphHTML, GLYPHS, G, WORD_WIN } from './win3d.ts';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -179,6 +179,7 @@ export const SNIPE_FX = `<div class="snipe-fx">
   </div>
   <div class="sn-fly">
     <canvas class="fly-cv" width="860" height="1440"></canvas>
+    <canvas class="win-cv" width="860" height="1440"></canvas>
     <div class="fly-reward"><span class="rw-top"></span><span class="rw-bot"></span><i class="rw-hole"></i><small class="rw-sub"></small></div>
     <div class="fly-bullet"><i class="vx v1"></i><i class="vx v2"></i><i class="vx v3"></i><i class="vx v4"></i><i class="fly-cone"></i>${BULLET_SVG}</div>
   </div>
@@ -253,6 +254,250 @@ function centerIn(el: Element, cab: HTMLElement): Pt {
   const a = el.getBoundingClientRect(), b = cab.getBoundingClientRect();
   const k = b.width / cab.offsetWidth || 1;
   return { x: (a.left + a.width / 2 - b.left) / k, y: (a.top + a.height / 2 - b.top) / k };
+}
+
+// ---- WIN 撃ち抜き → ヒビ → 粉砕 → 報酬 ----
+type Crack = { pts: Pt[]; len: number[]; total: number; delay: number };
+const easeIO = (t: number) => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+
+/** 的の「WIN」画像（3D が無ければ 2D の金文字）と I の中心 */
+function winTarget() {
+  if (WORD_WIN) return WORD_WIN;
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 420;
+  const x = c.getContext('2d')!;
+  x.font = '900 300px "Arial Black", Arial, sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle';
+  const wW = x.measureText('W').width, wI = x.measureText('I').width, total = x.measureText('WIN').width, left = (1200 - total) / 2;
+  const g = x.createLinearGradient(0, 80, 0, 340); g.addColorStop(0, '#fff6c8'); g.addColorStop(.45, '#ffcc33'); g.addColorStop(.55, '#a65c06'); g.addColorStop(1, '#ffd860');
+  for (let i = 14; i > 0; i--) { x.fillStyle = `rgb(${90 + i * 4},${50 + i * 2},0)`; x.fillText('WIN', left + i * .6, 210 + i); }
+  x.lineWidth = 10; x.strokeStyle = '#3a1800'; x.strokeText('WIN', left, 210); x.fillStyle = g; x.fillText('WIN', left, 210);
+  return { img: c, ix: left + wW + wI / 2, iy: 210 };
+}
+
+/** 弾痕から放射状に走るヒビ（主ヒビ＋枝分かれ） */
+function makeCracks(maxR: number): { cracks: Crack[]; angles: number[] } {
+  const cracks: Crack[] = [], angles: number[] = [];
+  const N = 15;
+  for (let i = 0; i < N; i++) {
+    const a0 = (i / N) * Math.PI * 2 + (Math.random() - .5) * .3;
+    angles.push(a0);
+    let a = a0, r = 8; const pts: Pt[] = [{ x: Math.cos(a) * r, y: Math.sin(a) * r }];
+    const L = maxR * (.75 + Math.random() * .45);
+    let x = pts[0].x, y = pts[0].y, d = 0;
+    while (d < L) {
+      const st = 14 + Math.random() * 26; a += (Math.random() - .5) * .5; a += (a0 - a) * .25;
+      x += Math.cos(a) * st; y += Math.sin(a) * st; d += st; pts.push({ x, y });
+      // 枝
+      if (d > 50 && Math.random() < .22) {
+        let ba = a + (Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .5), bx = x, by = y, bd = 0; const bp: Pt[] = [{ x, y }];
+        const BL = 40 + Math.random() * 140;
+        while (bd < BL) { const s2 = 10 + Math.random() * 20; ba += (Math.random() - .5) * .6; bx += Math.cos(ba) * s2; by += Math.sin(ba) * s2; bd += s2; bp.push({ x: bx, y: by }); }
+        cracks.push(mkCrack(bp, d / L * .7));
+      }
+    }
+    cracks.push(mkCrack(pts, 0));
+  }
+  angles.sort((p, q) => p - q);
+  return { cracks, angles };
+}
+function mkCrack(pts: Pt[], delay: number): Crack {
+  const len = [0]; for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  return { pts, len, total: len[len.length - 1], delay };
+}
+
+/** 報酬の文字（数字は 3D グリフ、それ以外は金のメタリック）を中心 (0,0) に描く */
+function drawReward(c: CanvasRenderingContext2D, s: string, size: number) {
+  const map = GLYPHS.chrome;
+  const font = `900 ${size}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", "Arial Black", sans-serif`;
+  c.font = font; c.textBaseline = 'middle'; c.textAlign = 'left';
+  const runs = s.split(/([0-9+\-,.]+)/).filter(r => r).map(r => ({ r, g: !!map && /[0-9]/.test(r) }));
+  const gs = size * 1.1;
+  const ws = runs.map(({ r, g }) => g ? [...r].reduce((a, ch) => a + map!.get(ch)!.adv * gs, 0) : c.measureText(r).width);
+  const total = ws.reduce((a, b) => a + b, 0);
+  const k = Math.min(1, 780 / total);
+  c.save(); c.scale(k, k);
+  let px = -total / 2;
+  runs.forEach(({ r, g }, i) => {
+    if (g) {
+      for (const ch of r) {
+        const gl = map!.get(ch)!, u = gs / G.S;
+        c.drawImage(gl.img, px - G.PAD * G.S * u, -(G.TOP - G.MID) * G.S * u, gl.img.width / G.RES * u, gl.img.height / G.RES * u);
+        px += gl.adv * gs;
+      }
+    } else {
+      for (let d = 10; d > 0; d -= 2) { c.fillStyle = d > 5 ? '#1a1206' : '#5a3a08'; c.fillText(r, px + d * .4, d * .9); }
+      c.lineJoin = 'round'; c.lineWidth = size * .2; c.strokeStyle = '#2a1600'; c.strokeText(r, px, 0);
+      const g2 = c.createLinearGradient(0, -size / 2, 0, size / 2);
+      g2.addColorStop(0, '#fffbe0'); g2.addColorStop(.3, '#ffe36a'); g2.addColorStop(.5, '#d8860e'); g2.addColorStop(.75, '#ffcc33'); g2.addColorStop(1, '#a45a00');
+      c.lineWidth = size * .08; c.strokeStyle = '#ffd860'; c.strokeText(r, px, 0);
+      c.fillStyle = g2; c.fillText(r, px, 0);
+      px += ws[i];
+    }
+  });
+  c.restore();
+}
+
+async function winShatter(fx: HTMLElement, o: SnipeOpts, fly: Promise<void>) {
+  const cv = fx.querySelector<HTMLCanvasElement>('.win-cv')!, ctx = cv.getContext('2d')!;
+  const bullet = fx.querySelector<HTMLElement>('.fly-bullet')!;
+  const W = cv.width, H = cv.height;
+  const T = winTarget();
+  // ワールド座標（キャンバス 860x1440）: WIN を中央やや上に幅 720 で置く
+  const ws = 720 / T.img.width, wW = T.img.width * ws, wH = T.img.height * ws;
+  const wx = (W - wW) / 2, wy = H * .42 - wH / 2;
+  const hit = { x: wx + T.ix * ws, y: wy + T.iy * ws };
+  // ヒビ・弾痕を描き込む WIN のコピー（WIN の画像座標）
+  const wc = document.createElement('canvas'); wc.width = T.img.width; wc.height = T.img.height;
+  const w2 = wc.getContext('2d')!;
+  const { cracks, angles } = makeCracks(Math.max(T.img.width, T.img.height) * .75);
+  const BL = 700 * .42;                        // 弾の長さ（ワールド）
+  const t0 = performance.now();
+  const HIT = 1700, CR0 = 1850, CR1 = 3200, SH = 3300, RV = 3500, END = 5900;
+  let shards: { poly: Pt[]; c: Pt; bb: [number, number, number, number]; v: Pt; rot: number; vr: number; delay: number; z: number }[] | null = null;
+  const dust: { x: number; y: number; vx: number; vy: number; s: number; life: number; hue: number }[] = [];
+  let snap: HTMLCanvasElement | null = null;
+  let cracked = 0, shook = 0, lastCrackSnd = 0;
+  const camFocus = (t: number, bx: number) => {
+    const k = easeIO(clamp01(t / HIT));
+    const s = 3.2 - 2.2 * k;
+    const f = { x: bx + BL / 2 + (W / 2 - (bx + BL / 2)) * k, y: hit.y + (H * .45 - hit.y) * k };
+    return { s, f };
+  };
+  const drawCracked = (p: number) => {
+    w2.clearRect(0, 0, wc.width, wc.height);
+    w2.drawImage(T.img, 0, 0);
+    w2.save(); w2.globalCompositeOperation = 'source-atop'; w2.translate(T.ix, T.iy); w2.lineCap = 'round'; w2.lineJoin = 'round';
+    for (const cr of cracks) {
+      const q = clamp01((p - cr.delay) / (1 - cr.delay)) * cr.total;
+      if (q <= 0) continue;
+      const path = new Path2D(); path.moveTo(cr.pts[0].x, cr.pts[0].y);
+      for (let i = 1; i < cr.pts.length; i++) {
+        if (cr.len[i] <= q) path.lineTo(cr.pts[i].x, cr.pts[i].y);
+        else { const f = (q - cr.len[i - 1]) / (cr.len[i] - cr.len[i - 1]); path.lineTo(cr.pts[i - 1].x + (cr.pts[i].x - cr.pts[i - 1].x) * f, cr.pts[i - 1].y + (cr.pts[i].y - cr.pts[i - 1].y) * f); break; }
+      }
+      const th = cr.delay ? 7 : 13;
+      w2.strokeStyle = 'rgba(25,10,0,.95)'; w2.lineWidth = th; w2.stroke(path);
+      w2.strokeStyle = 'rgba(255,230,150,.9)'; w2.lineWidth = th * .5; w2.stroke(path);
+      w2.strokeStyle = '#fffdf0'; w2.lineWidth = th * .22; w2.stroke(path);
+    }
+    // 弾痕（えぐれた穴＋焦げ）
+    const hg = w2.createRadialGradient(0, 0, 4, 0, 0, 46);
+    hg.addColorStop(0, '#000'); hg.addColorStop(.35, '#120800'); hg.addColorStop(.6, 'rgba(60,30,0,.75)'); hg.addColorStop(1, 'rgba(60,30,0,0)');
+    w2.fillStyle = hg; w2.beginPath(); w2.arc(0, 0, 46, 0, Math.PI * 2); w2.fill();
+    w2.restore();
+  };
+  const makeShards = () => {
+    snap = document.createElement('canvas'); snap.width = wc.width; snap.height = wc.height; snap.getContext('2d')!.drawImage(wc, 0, 0);
+    const rings = [0, 50, 120, 210, 320, 450, 620, 900];
+    shards = [];
+    for (let i = 0; i < angles.length; i++) {
+      const a1 = angles[i], a2 = i + 1 < angles.length ? angles[i + 1] : angles[0] + Math.PI * 2;
+      for (let j = 0; j < rings.length - 1; j++) {
+        const r1 = rings[j], r2 = rings[j + 1], jt = () => 1 + (Math.random() - .5) * .18;
+        const poly: Pt[] = [];
+        for (const f of [0, .5, 1]) { const a = a1 + (a2 - a1) * f; poly.push({ x: T.ix + Math.cos(a) * r1 * jt(), y: T.iy + Math.sin(a) * r1 * jt() }); }
+        for (const f of [1, .5, 0]) { const a = a1 + (a2 - a1) * f; poly.push({ x: T.ix + Math.cos(a) * r2 * jt(), y: T.iy + Math.sin(a) * r2 * jt() }); }
+        const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
+        const bb: [number, number, number, number] = [Math.max(0, Math.min(...xs)), Math.max(0, Math.min(...ys)), Math.min(wc.width, Math.max(...xs)), Math.min(wc.height, Math.max(...ys))];
+        if (bb[2] <= bb[0] || bb[3] <= bb[1]) continue;
+        const am = (a1 + a2) / 2, rm = (r1 + r2) / 2;
+        const c = { x: T.ix + Math.cos(am) * rm, y: T.iy + Math.sin(am) * rm };
+        const sp = 380 + Math.random() * 520 - rm * .25;
+        shards.push({ poly, c, bb, v: { x: Math.cos(am) * sp, y: Math.sin(am) * sp * .8 - 120 }, rot: 0, vr: (Math.random() - .5) * 7, delay: rm / 900 * 160, z: .4 + Math.random() * 1.1 });
+      }
+    }
+    for (let i = 0; i < 340; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 360;
+      const sp = 120 + Math.random() * 620;
+      dust.push({ x: hit.x + Math.cos(a) * r * ws * 1.4, y: hit.y + Math.sin(a) * r * ws * .6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .7 - 60, s: .8 + Math.random() * 3.2, life: .7 + Math.random() * 1.6, hue: 38 + Math.random() * 20 });
+    }
+  };
+  bullet.style.opacity = '1';
+  return new Promise<void>(res => {
+    const step = (now: number) => {
+      const t = now - t0;
+      ctx.clearRect(0, 0, W, H);
+      // 弾の位置（ワールド）: 右から I の中心へ。命中後もそのまま貫通して左へ抜ける
+      const v = 1500 / HIT;
+      const bx = hit.x + 1500 - v * Math.min(t, HIT) - (t > HIT ? (t - HIT) * v * .9 : 0);
+      const cam = t < HIT ? camFocus(t, bx) : camFocus(HIT, hit.x);
+      let s = cam.s; const f = cam.f;
+      if (t > RV) s *= 1 + .05 * easeIO(clamp01((t - RV) / 2000));
+      // 命中の揺れ
+      const shake = t > HIT && t < HIT + 320 ? (1 - (t - HIT) / 320) * 16 : t > SH && t < SH + 260 ? (1 - (t - SH) / 260) * 12 : 0;
+      const ox = (Math.random() - .5) * shake, oy = (Math.random() - .5) * shake;
+      ctx.save();
+      ctx.translate(W / 2 + ox, H / 2 + oy); ctx.scale(s, s); ctx.translate(-f.x, -f.y);
+      // WIN（ヒビ・粉砕）
+      if (!shards) {
+        const p = clamp01((t - CR0) / (CR1 - CR0));
+        if (t > HIT && (p !== cracked || cracked === 0)) { drawCracked(1 - (1 - p) ** 2); cracked = p || 1e-3; }
+        if (t > HIT + 80 && t < CR1 && now - lastCrackSnd > 230) { sound.crack(); lastCrackSnd = now; }
+        ctx.drawImage(t > HIT ? wc : T.img, wx, wy, wW, wH);
+        // 命中の閃光
+        if (t > HIT && t < HIT + 420) {
+          const k = 1 - (t - HIT) / 420;
+          const g = ctx.createRadialGradient(hit.x, hit.y, 0, hit.x, hit.y, 260 * (1.4 - k));
+          g.addColorStop(0, `rgba(255,255,255,${k})`); g.addColorStop(.3, `rgba(255,220,140,${k * .7})`); g.addColorStop(1, 'rgba(255,160,40,0)');
+          ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(hit.x - 400, hit.y - 400, 800, 800); ctx.globalCompositeOperation = 'source-over';
+        }
+        // ヒビから漏れる光（粉砕の直前に強まる）
+        if (t > CR1 - 300) {
+          const k = clamp01((t - (CR1 - 300)) / 400);
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * .6; ctx.drawImage(wc, wx, wy, wW, wH); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        }
+        if (t >= SH) { makeShards(); sound.shatter(); o.vibe?.([80, 30, 80]); }
+      }
+      // 報酬（粉の奥から）
+      if (t > RV) {
+        const k = clamp01((t - RV) / 1100), e = 1 - (1 - k) ** 3, back = k < 1 ? 1 + Math.sin(k * Math.PI) * .12 : 1;
+        ctx.save(); ctx.translate(W / 2, hit.y + 10); ctx.scale(.2 + .8 * e * back, .2 + .8 * e * back); ctx.globalAlpha = e;
+        const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, 520);
+        gl.addColorStop(0, `rgba(255,230,160,${.55 * e})`); gl.addColorStop(1, 'rgba(255,160,40,0)');
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gl; ctx.fillRect(-520, -520, 1040, 1040); ctx.globalCompositeOperation = 'source-over';
+        drawReward(ctx, o.reward, 200);
+        ctx.restore();
+      }
+      if (shards && snap) {
+        const ts = (t - SH) / 1000;
+        for (const sd of shards) {
+          const tt = Math.max(0, ts - sd.delay / 1000);
+          const al = clamp01(1 - tt / .95);
+          if (al <= 0) continue;
+          const gx = sd.v.x * tt, gy = sd.v.y * tt + 520 * tt * tt;
+          const z = 1 + sd.z * tt * 1.6;          // 手前に飛んでくる
+          ctx.save(); ctx.globalAlpha = al;
+          ctx.translate(wx + (sd.c.x + gx) * ws, wy + (sd.c.y + gy) * ws); ctx.rotate(sd.vr * tt); ctx.scale(ws * z, ws * z); ctx.translate(-sd.c.x, -sd.c.y);
+          ctx.beginPath(); sd.poly.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.clip();
+          const [x0, y0, x1, y1] = sd.bb;
+          ctx.drawImage(snap, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+          ctx.restore();
+        }
+        // 粉（金のきらめき）
+        ctx.globalCompositeOperation = 'lighter';
+        for (const d of dust) {
+          const tt = ts; if (tt > d.life) continue;
+          const k = 1 - tt / d.life, dr = 1 - Math.exp(-tt * 2.2);
+          const x = d.x + d.vx * dr / 2.2, y = d.y + d.vy * dr / 2.2 + 40 * tt * tt;
+          ctx.fillStyle = `hsla(${d.hue},100%,${70 + 25 * k}%,${k})`;
+          ctx.beginPath(); ctx.arc(x, y, d.s * (0.6 + k), 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.restore();
+      // 弾（DOM）: ワールド→画面へ。命中後は貫通しながらフェードアウト
+      const k = fx.offsetWidth / W;
+      const sx = (bx - f.x) * s + W / 2 + ox, sy = (hit.y - f.y) * s + H / 2 + oy;
+      const sc = (BL / 700) * s * k;
+      const op = t < HIT ? 1 : clamp01(1 - (t - HIT) / 380);
+      bullet.style.opacity = String(op);
+      bullet.style.transform = `translate(${sx * k}px, ${sy * k - 65 * sc}px) scale(${sc}) rotateY(14deg)`;
+      if (t > HIT && !shook) { shook = 1; sound.snipeShot(); o.vibe?.([60]); }
+      if (t < END) requestAnimationFrame(step);
+      else { void fly; res(); }
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 export interface SnipeOpts {
@@ -336,21 +581,18 @@ export async function playSnipe(cab: HTMLElement, o: SnipeOpts) {
   await sleep(200); sound.stopSpecial();
   await sleep(1150);
 
-  // 7) 回転しながら空気を裂いて飛ぶ弾 → 報酬の文字を貫通
-  fx.classList.add('fly');
+  // 7) 回転しながら飛ぶ弾。カメラが徐々に引いて「WIN」の I の中心に命中 → 貫通して弾はフェードアウト
+  //    → 弾痕からヒビが広がり WIN が粉々に → 舞う粉の奥から報酬の数字
+  fx.classList.add('fly', 'shot2');
   sound.riser(1.6);
-  const fly = streaks($<HTMLCanvasElement>('.fly-cv'), 2900);
-  await sleep(1500);
-  fx.classList.add('approach');
-  await sleep(950);
-  fx.classList.add('pierce');
-  sound.snipeShot(); o.vibe?.([60]);
-  await fly;
-  await sleep(500);
+  const fly = streaks($<HTMLCanvasElement>('.fly-cv'), 2000);
+  await winShatter(fx, o, fly);
 
   // 8) 白フラッシュで抜ける（この後の精算で WIN）
   fx.classList.add('white');
   await sleep(450);
   fx.className = 'snipe-fx';
   fx.style.removeProperty('--lit');
+  const bl = fx.querySelector<HTMLElement>('.fly-bullet')!; bl.style.transform = ''; bl.style.opacity = '';
+  const wcv = fx.querySelector<HTMLCanvasElement>('.win-cv')!; wcv.getContext('2d')!.clearRect(0, 0, wcv.width, wcv.height);
 }

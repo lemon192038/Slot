@@ -203,9 +203,36 @@ async function buildGlyphs(): Promise<boolean> {
     }
     GLYPHS[k] = map;
   }
+  // 「WIN」の立体画像（スナイプ演出で撃ち抜いて粉砕する的）。I の中心位置も記録する
+  {
+    const WS = 220, pad = WS * 0.3;
+    const geo = new TextGeometry('WIN', { font, size: WS, depth: WS * 0.28, curveSegments: 10, bevelEnabled: true, bevelThickness: WS * 0.05, bevelSize: WS * 0.035, bevelSegments: 5 });
+    geo.computeBoundingBox();
+    const b = geo.boundingBox!, w = b.max.x - b.min.x, h = b.max.y - b.min.y;
+    geo.translate(-b.min.x - w / 2, -b.min.y - h / 2, -(b.max.z + b.min.z) / 2);
+    const mesh = new T.Mesh(geo, [M(0xf5a51e, 0.22), M(0x8a4a08, 0.32)]);
+    const grp = new T.Group(); grp.add(mesh); grp.position.set(w / 2, h / 2, 0); grp.rotation.set(-0.2, -0.16, 0);
+    scene.add(grp);
+    r.setSize(Math.ceil((w + 2 * pad) * RES), Math.ceil((h + 2 * pad) * RES), false);
+    r.render(scene, new T.OrthographicCamera(-pad, w + pad, h + pad, -pad, -2000, 2000));
+    const img = document.createElement('canvas'); img.width = cv.width; img.height = cv.height;
+    const ic = img.getContext('2d')!; ic.drawImage(cv, 0, 0);
+    // 正面が白飛びしやすいので金のグラデーションを乗算して色味を締める（上は明るく、中央に濃い帯、下で照り返し）
+    const tg = ic.createLinearGradient(0, img.height * .25, 0, img.height * .78);
+    tg.addColorStop(0, '#fff0b0'); tg.addColorStop(.42, '#ffc23a'); tg.addColorStop(.55, '#c06a08'); tg.addColorStop(.75, '#ffb820'); tg.addColorStop(1, '#ffe08a');
+    ic.globalCompositeOperation = 'multiply'; ic.fillStyle = tg; ic.fillRect(0, 0, img.width, img.height);
+    ic.globalCompositeOperation = 'destination-in'; ic.drawImage(cv, 0, 0); ic.globalCompositeOperation = 'source-over';
+    const gl = (font.data as unknown as { glyphs: Record<string, { ha: number; x_min: number; x_max: number }>; resolution: number });
+    const sc = WS / gl.resolution;
+    const ix = sc * (gl.glyphs.W.ha + (gl.glyphs.I.x_min + gl.glyphs.I.x_max) / 2) - b.min.x;
+    WORD_WIN = { img, ix: (ix + pad) * RES, iy: (pad + h / 2) * RES };
+    scene.remove(grp); geo.dispose();
+  }
   r.dispose(); r.forceContextLoss();
   return true;
 }
+/** 立体の「WIN」画像と、I の中心（画像ピクセル座標） */
+export let WORD_WIN: { img: HTMLCanvasElement; ix: number; iy: number } | null = null;
 
 /** DOM 用: 3D 数字を <img> に置き換えた HTML（数字以外はそのまま）。フォントサイズに追従する */
 export function glyphHTML(s: string, kind: GlyphKind): string {
