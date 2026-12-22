@@ -98,7 +98,7 @@ export class GunLcd {
     this.fx = this.fx.filter(f => f.kind !== 'jack' && f.kind !== 'add');
     const tier = n >= 500 ? 3 : n >= 200 ? 2 : n >= 50 ? 1 : 0;
     const dur = [1800, 3000, 3700, 4300][tier];
-    this.fx.push({ kind: 'jack', t0: performance.now(), dur, n, a: o.title, jk: { n, tier, shown: -1, img: null, landed: false, final: false, ...o, coins: [], shards: makeShards(tier) } });
+    this.fx.push({ kind: 'jack', t0: performance.now(), dur, n, a: o.title, jk: { n, tier, shown: -1, img: null, landed: false, final: false, ...o, coins: [], shards: makeShards(tier), threads: makeThreads(tier) } });
     return dur;
   }
   bigAdd(n: number, unit = '枚') { this.fx = this.fx.filter(f => f.kind !== 'add'); this.fx.push({ kind: 'add', t0: performance.now(), dur: 2000, n, unit }); }
@@ -690,6 +690,12 @@ export class GunLcd {
       g.addColorStop(0, `rgba(255,236,170,${.3 * beat})`); g.addColorStop(1, 'rgba(255,120,20,0)');
       c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.lineTo(760, -w); c.lineTo(760, w); c.fill();
     }
+    // 髪の毛ほどの細い放射線（ゆっくり明滅）
+    for (let i = 0; i < 120; i++) {
+      const a = i * 2.39996 + e / 5000, al = .1 + .22 * Math.max(0, Math.sin(e / 400 + i * 1.3));
+      c.strokeStyle = `rgba(255,240,200,${al})`; c.lineWidth = .8;
+      c.beginPath(); c.moveTo(Math.cos(a) * 60, Math.sin(a) * 60); c.lineTo(Math.cos(a) * 760, Math.sin(a) * 760); c.stroke();
+    }
     c.restore();
     // 溜め: 外から中心へ集まる光の線
     if (e < ANT + 80) {
@@ -706,20 +712,64 @@ export class GunLcd {
       const ea = e - ANT;
       if (!J.landed) { J.landed = true; J.onLand?.(); this.flash('#fff7d0', 110); this.shake(10 + J.tier * 5, 320); }
       c.save(); c.globalCompositeOperation = 'lighter';
-      for (const sd of J.shards) {
-        const k = ea / 1000, x = cx + sd.vx * k * (1 - k * .18), y = cy + sd.vy * k + 120 * k * k;
-        if (x < -80 || x > LW + 80 || y > LH + 80) continue;
-        c.save(); c.translate(x, y); c.rotate(sd.r + sd.vr * k); c.scale(sd.s, sd.s);
-        const g = c.createLinearGradient(-20, -20, 20, 20); g.addColorStop(0, '#fff6c0'); g.addColorStop(.5, `hsl(${sd.h},100%,60%)`); g.addColorStop(1, 'rgba(120,30,0,.6)');
-        c.fillStyle = g; c.globalAlpha = fade * Math.max(0, 1 - k * .35);
-        c.beginPath(); c.moveTo(0, -22); c.lineTo(14, 10); c.lineTo(-12, 16); c.closePath(); c.fill();
-        c.restore();
+      // 細い光の糸（中心から曲線を描いて伸びる髪の毛ほどの光。芯1px＋淡い外光）
+      for (const th of J.threads) {
+        const k = ((ea / th.per) + th.ph) % 1, len = th.len * Math.min(1, ea / 260);
+        const head = k * (len + 220), tail = Math.max(0, head - th.tail);
+        if (tail > len) continue;
+        const P = (u: number) => { const r = 40 + u, a = th.a + th.curl * (u / 600); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * .72]; };
+        const al = (1 - k) * .95;
+        for (const [w, aa] of [[4.5, .18], [1.1, 1]] as [number, number][]) {
+          c.strokeStyle = `rgba(255,${226 + th.tone},${170 + th.tone * 2},${al * aa})`; c.lineWidth = w; c.lineCap = 'round';
+          c.beginPath(); let [x0, y0] = P(tail); c.moveTo(x0, y0);
+          for (let u = tail; u <= Math.min(head, len); u += 18) { [x0, y0] = P(u); c.lineTo(x0, y0); }
+          c.stroke();
+        }
       }
-      // 火花（中心から走る線）
-      for (let i = 0; i < 46; i++) {
-        const a = i * 2.39996, sp = 300 + (i * 97) % 500, k = ((ea / 900) + (i % 9) / 9) % 1;
-        const r = 80 + sp * k, len = 40 + 60 * (1 - k);
-        c.strokeStyle = `rgba(255,${200 + (i % 5) * 10},120,${(1 - k) * .9})`; c.lineWidth = 2.5 * (1 - k) + .5;
+      // 鏡の破片（細長い不定形の薄片。回転に応じて一瞬だけ強く光を反射し、縁が細く光る）
+      c.globalCompositeOperation = 'source-over';
+      for (const sd of J.shards) {
+        const k = ea / 1000, dr = 1 - Math.exp(-k * 1.6);
+        const x = cx + sd.vx * dr / 1.6, y = cy + sd.vy * dr / 1.6 + 30 * k * k;
+        if (x < -120 || x > LW + 120 || y < -120 || y > LH + 120) continue;
+        const rot = sd.r + sd.vr * k, tilt = Math.cos(sd.ph + sd.vt * k);           // 面の向き（裏返り）
+        const glint = Math.max(0, Math.cos(sd.ph * 1.7 + sd.vt * 1.3 * k)) ** 6;     // 鏡面反射の瞬き
+        c.save(); c.globalAlpha = fade * Math.min(1, 1.6 - k * .45);
+        c.translate(x, y); c.rotate(rot); c.scale(sd.s * (0.25 + 0.75 * Math.abs(tilt)), sd.s);
+        const P = sd.pts;
+        const path = new Path2D(); P.forEach(([px, py], i) => i ? path.lineTo(px, py) : path.moveTo(px, py)); path.closePath();
+        // 面: 暗いガラス越しに背景の橙を映し、反射時は白金に
+        const g = c.createLinearGradient(-sd.L / 2, -sd.W, sd.L / 2, sd.W);
+        const b = 0.25 + 0.75 * glint;
+        g.addColorStop(0, `rgba(${60 + 195 * b},${18 + 200 * b},${4 + 180 * b},.55)`);
+        g.addColorStop(.45, `rgba(255,${150 + 100 * b},${50 + 180 * b},${.35 + .5 * b})`);
+        g.addColorStop(.55, `rgba(255,255,${230},${.25 + .7 * b})`);
+        g.addColorStop(1, `rgba(${90 + 160 * b},${30 + 120 * b},0,.5)`);
+        c.fillStyle = g; c.fill(path);
+        // 細い光の縁
+        c.lineJoin = 'round'; c.lineWidth = 1 / sd.s; c.strokeStyle = `rgba(255,246,215,${.55 + .45 * glint})`; c.stroke(path);
+        // 内側の鋭い反射線
+        c.globalCompositeOperation = 'lighter';
+        c.lineWidth = 1.4 / sd.s; c.strokeStyle = `rgba(255,255,240,${.25 + .75 * glint})`;
+        c.beginPath(); c.moveTo(P[0][0] * .8, P[0][1] * .8); c.lineTo(P[2][0] * .8, P[2][1] * .8); c.stroke();
+        c.restore();
+        // 反射の瞬きに十字の光芒
+        if (glint > .45) {
+          const r = sd.s * 10 * glint;
+          c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha = fade * glint;
+          const fg = c.createRadialGradient(x, y, 0, x, y, r * 2.2); fg.addColorStop(0, 'rgba(255,255,240,.9)'); fg.addColorStop(1, 'rgba(255,200,120,0)');
+          c.fillStyle = fg; c.fillRect(x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4);
+          c.strokeStyle = 'rgba(255,252,235,.9)'; c.lineWidth = 1;
+          c.beginPath(); c.moveTo(x - r * 4, y); c.lineTo(x + r * 4, y); c.moveTo(x, y - r * 3); c.lineTo(x, y + r * 3); c.stroke();
+          c.restore();
+        }
+      }
+      c.globalCompositeOperation = 'lighter';
+      // 微細な火の粉（細い短線）
+      for (let i = 0; i < 70; i++) {
+        const a = i * 2.39996, sp = 260 + (i * 97) % 520, k = ((ea / 1100) + (i % 11) / 11) % 1;
+        const r = 70 + sp * k, len = 14 + 26 * (1 - k);
+        c.strokeStyle = `rgba(255,${214 + (i % 5) * 8},150,${(1 - k) * .85})`; c.lineWidth = .8 + (1 - k) * .8;
         c.beginPath(); c.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r * .75); c.lineTo(cx + Math.cos(a) * (r + len), cy + Math.sin(a) * (r + len) * .75); c.stroke();
       }
       // きらめき（十字星）
@@ -782,6 +832,8 @@ export class GunLcd {
       g.addColorStop(0, '#fffbe0'); g.addColorStop(.45, '#ffcc33'); g.addColorStop(1, '#9a5200');
       c.fillStyle = g; c.beginPath(); c.arc(0, 0, co.r, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#7a3c00'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, co.r * .68, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = 'rgba(255,248,215,.9)'; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, co.r - .8, Math.PI * 1.05, Math.PI * 1.75); c.stroke();
+      if (Math.abs(sx) > .96) { c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(255,255,240,.9)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-co.r * 1.6, -co.r * .4); c.lineTo(co.r * 1.6, -co.r * .4); c.moveTo(-co.r * .3, -co.r * 1.6); c.lineTo(-co.r * .3, co.r * .9); c.stroke(); }
       c.restore();
     }
     if (f.a) this.label(c, f.a, 480, 64, 34, '#fff3c0');
@@ -1015,11 +1067,26 @@ export class GunLcd {
 interface Jack { n: number; tier: number; shown: number; img: HTMLCanvasElement | null; landed: boolean; final: boolean; tf?: number; lastTick?: number;
   title?: string; onTick?: (k: number) => void; onLand?: () => void; onFinal?: () => void;
   coins: { x: number; y: number; vy: number; vx: number; r: number; sp: number; ph: number }[];
-  shards: { vx: number; vy: number; r: number; vr: number; s: number; h: number }[] }
+  shards: { vx: number; vy: number; r: number; vr: number; s: number; ph: number; vt: number; L: number; W: number; pts: [number, number][] }[];
+  threads: { a: number; curl: number; len: number; tail: number; per: number; ph: number; tone: number }[] }
 function makeShards(tier: number) {
-  const n = [14, 26, 38, 50][tier];
-  return Array.from({ length: n }, (_, i) => { const a = i * 2.39996 + Math.random() * .3, sp = 300 + Math.random() * 700;
-    return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .7, r: Math.random() * 6, vr: (Math.random() - .5) * 10, s: .6 + Math.random() * 1.4, h: 25 + Math.random() * 25 }; });
+  const n = [26, 44, 64, 84][tier];
+  return Array.from({ length: n }, (_, i) => {
+    const a = i * 2.39996 + Math.random() * .4, sp = 220 + Math.random() * 900;
+    // 細長い不定形（5〜6角形）の薄片
+    const L = 18 + Math.random() * 70, W = 3 + Math.random() * (L * .28), m = 5 + (Math.random() < .5 ? 1 : 0);
+    const pts: [number, number][] = Array.from({ length: m }, (_, j) => {
+      const t = j / m * Math.PI * 2, rr = .7 + Math.random() * .45;
+      return [Math.cos(t) * L / 2 * rr, Math.sin(t) * W / 2 * rr * (j % 2 ? 1.3 : .8)];
+    });
+    return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .72, r: Math.random() * 6.3, vr: (Math.random() - .5) * 5, s: .55 + Math.random() * 1.25,
+      ph: Math.random() * 6.3, vt: 3 + Math.random() * 9, L, W, pts };
+  });
+}
+function makeThreads(tier: number) {
+  const n = [30, 46, 60, 76][tier];
+  return Array.from({ length: n }, (_, i) => ({ a: i * 2.39996 + Math.random() * .2, curl: (Math.random() - .5) * 1.6, len: 380 + Math.random() * 420,
+    tail: 120 + Math.random() * 260, per: 700 + Math.random() * 900, ph: Math.random(), tone: Math.floor(Math.random() * 24) }));
 }
 const jackCache = new Map<string, HTMLCanvasElement>();
 export function renderJackText(main: string, unit: string): HTMLCanvasElement {
@@ -1037,8 +1104,13 @@ export function renderJackText(main: string, unit: string): HTMLCanvasElement {
   // 1) 押し出し（右下奥へ。奥ほど暗い銅色）
   for (let i = D; i > 0; i--) {
     const k = i / D;
-    c.fillStyle = `rgb(${Math.round(120 - 95 * k)},${Math.round(46 - 40 * k)},${Math.round(6 - 5 * k)})`;
+    // 手前は明るい銅、奥ほど暗く。一定間隔で金の稜線を入れて奥行きのある金属ブロックに
+    c.fillStyle = `rgb(${Math.round(196 - 160 * k)},${Math.round(98 - 84 * k)},${Math.round(22 - 18 * k)})`;
     for (const [s, f, x, y] of segs) { c.font = f; c.fillText(s, x + i * .7, y + i * .9); }
+    if (i % 11 === 0) {
+      c.lineWidth = 1.6; c.strokeStyle = `rgba(255,${200 - 60 * k},${110 - 60 * k},${.85 - .4 * k})`;
+      for (const [s, f, x, y] of segs) { c.font = f; c.strokeText(s, x + i * .7, y + i * .9); }
+    }
   }
   // 押し出し側面の縁取り（立体の稜線）
   c.strokeStyle = 'rgba(255,190,90,.55)'; c.lineWidth = 2;
@@ -1055,12 +1127,18 @@ export function renderJackText(main: string, unit: string): HTMLCanvasElement {
   x2.fillStyle = g; for (const [s, f, x, y] of segs) { x2.font = f; x2.fillText(s, x, y); }
   x2.globalCompositeOperation = 'source-atop';
   for (const [w, col] of [[30, 'rgba(70,20,0,.98)'], [23, '#ffd860'], [16, 'rgba(110,40,0,.95)'], [10, '#fff0a8'], [5, 'rgba(150,64,0,.9)']] as [number, string][]) {
-    x2.lineWidth = w; x2.strokeStyle = col; for (const [s, f, x, y] of segs) { x2.font = f; x2.strokeText(s, x, y); }
+    x2.strokeStyle = col; for (const [s, f, x, y] of segs) { x2.lineWidth = s === unit ? w * .45 : w; x2.font = f; x2.strokeText(s, x, y); }
   }
   // 上半分の照り返し
   const hl = x2.createLinearGradient(0, base - S * .8, 0, base - S * .35); hl.addColorStop(0, 'rgba(255,255,255,.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
   x2.fillStyle = hl; x2.fillRect(0, 0, W, H);
   c.drawImage(fc, 0, 0);
+  // 細い光の縁（輪郭に沿った1〜2pxの光）＋内側のごく細い反射線
+  c.globalCompositeOperation = 'lighter';
+  for (const [w, col] of [[3, 'rgba(255,250,225,.9)'], [7, 'rgba(255,200,90,.22)']] as [number, string][]) {
+    c.lineWidth = w; c.strokeStyle = col; for (const [s, f, x, y] of segs) { c.font = f; c.strokeText(s, x, y); }
+  }
+  c.globalCompositeOperation = 'source-over';
   jackCache.set(key, cv); if (jackCache.size > 400) jackCache.delete(jackCache.keys().next().value!);
   return cv;
 }
