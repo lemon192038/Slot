@@ -165,6 +165,18 @@ export class Sound {
     this.tone(70, 1.2, { type: 'sine', vol: 0.4, slide: 0.5, wet: 0.5 });
     this.noise(0.7, 0.18, 0.05, 1200, 0.9, 6000, 'bandpass', 0.5);
   }
+  /** 数え上げのカチカチ（進むほど音程が上がる＝期待が高まる） */
+  tick(k = 0) { this.tone(1200 + k * 1400, 0.035, { type: 'square', vol: 0.045, cutoff: 6000 }); }
+  /** 獲得確定: 低音の一撃＋明るい長三和音の上昇＋コインが降るきらめき（段階で厚く） */
+  jackpot(tier = 1) {
+    this.boom(0.7 + tier * 0.1, 0, 1.2);
+    const roots = [523, 587, 659, 784];
+    const r = roots[Math.min(3, tier)];
+    this.chord([r, r * 1.26, r * 1.5, r * 2], 1.4 + tier * 0.4, 0.07 + tier * 0.012, 0, 0.5, 5000);
+    [1, 1.26, 1.5, 2, 2.52, 3].slice(0, 3 + tier).forEach((m, i) => this.tone(r * m, 0.5, { type: 'triangle', vol: 0.09, when: 0.06 + i * 0.07, wet: 0.5 }));
+    const n = [8, 16, 26, 40][Math.min(3, tier)];
+    for (let i = 0; i < n; i++) this.tone(2400 + Math.random() * 2600, 0.09, { type: 'triangle', vol: 0.04, when: 0.25 + i * 0.045, wet: 0.5, pan: Math.random() * 1.4 - 0.7 });
+  }
   /** ヒビが走る音（乾いたピシッ） */
   crack(when = 0) { this.noise(0.05, 0.35, when, 5000, 0.8, 0, 'highpass', 0.3); this.tone(2600 + Math.random() * 1400, 0.04, { type: 'square', vol: 0.05, when, slide: 0.5 }); }
   /** 粉砕（ガラス・金属片が砕け散る）＋低音の衝撃＋きらめき */

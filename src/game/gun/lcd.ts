@@ -13,7 +13,7 @@ export interface GunHud {
   pbLeft: number; pbPts: number; ultima: boolean; uatCount: number; pullback: number; sets: number;
 }
 
-interface Fx { kind: string; t0: number; dur: number; a?: string; b?: string; color?: string; n?: number; unit?: string; three?: boolean; pre?: string; post?: string }
+interface Fx { jk?: Jack; kind: string; t0: number; dur: number; a?: string; b?: string; color?: string; n?: number; unit?: string; three?: boolean; pre?: string; post?: string }
 
 /** 金属調テキストの配色 */
 const METAL: Record<string, string[]> = {
@@ -89,6 +89,18 @@ export class GunLcd {
   /** 敗北: 小さく控えめな表示 */
   lose(a: string, dur = 1800) { this.fx.push({ kind: 'lose', t0: performance.now(), dur, a }); }
   /** 上乗せ告知: 枚数で背景色が変わる（紫<赤<金<虹） */
+  /**
+   * 獲得枚数の大告知（参考: 画面いっぱいの立体「+200枚」＋オレンジの爆発光）。
+   * 溜め（暗転＋光の収束）→ 着弾の一撃（拡大→縮小・一瞬止め・揺れ・閃光1回）→ 数え上げ（カチカチ音）→
+   * 確定の二撃目（金のリング・コインの雨）→ 余韻（光の帯が流れる）。全画面の閃光は1秒に3回未満に抑える
+   */
+  jack(n: number, o: { title?: string; onTick?: (k: number) => void; onLand?: () => void; onFinal?: () => void } = {}) {
+    this.fx = this.fx.filter(f => f.kind !== 'jack' && f.kind !== 'add');
+    const tier = n >= 500 ? 3 : n >= 200 ? 2 : n >= 50 ? 1 : 0;
+    const dur = [1800, 3000, 3700, 4300][tier];
+    this.fx.push({ kind: 'jack', t0: performance.now(), dur, n, a: o.title, jk: { n, tier, shown: -1, img: null, landed: false, final: false, ...o, coins: [], shards: makeShards(tier) } });
+    return dur;
+  }
   bigAdd(n: number, unit = '枚') { this.fx = this.fx.filter(f => f.kind !== 'add'); this.fx.push({ kind: 'add', t0: performance.now(), dur: 2000, n, unit }); }
   /** ネオン管風テキスト（CHANCE / LOCK ON / NEXT JUDGE など） */
   neon(a: string, color = '#3ad8ff', dur = 1600, b = '') { this.fx = this.fx.filter(f => f.kind !== 'neon'); this.fx.push({ kind: 'neon', t0: performance.now(), dur, a, b, color }); }
@@ -460,6 +472,7 @@ export class GunLcd {
         c.fillStyle = '#9aa4b0'; c.fillText(f.a!, 480, 270);
         break;
       }
+      case 'jack': { this.drawJack(c, f, now); break; }
       case 'add': {
         // 上乗せ: 小=紫の電撃フレーム / 100以上=オレンジの炎＋スピード線 / G数=シアン
         const n = f.n!, e = now - f.t0, isG = f.unit === 'G';
@@ -650,6 +663,130 @@ export class GunLcd {
       const g = c.createRadialGradient(x - 3, y - 3, 1, x, y, 11); g.addColorStop(0, '#fff'); g.addColorStop(.4, '#ffd34a'); g.addColorStop(1, '#7a4200');
       c.fillStyle = g; c.beginPath(); c.arc(x, y, 10, 0, Math.PI * 2); c.fill();
     }
+  }
+
+  // ---- 獲得枚数の大告知 ----
+  private drawJack(c: Ctx, f: Fx, now: number) {
+    const J = f.jk!, e = now - f.t0, t = e / f.dur;
+    const ANT = J.tier >= 1 ? 380 : 100;            // 溜め
+    const CNT = [380, 800, 1050, 1300][J.tier];     // 数え上げ
+    const fade = Math.min(1, (1 - t) * 7);
+    c.save(); c.globalAlpha = fade;
+    // 背景: 暗いオレンジ→中心の白金。溜め中は暗く、光が中心へ集まる
+    const pow = e < ANT ? 0.25 + 0.5 * (e / ANT) : 1;
+    const cx = 480, cy = 280;
+    const bg = c.createRadialGradient(cx, cy, 10, cx, cy, 620);
+    bg.addColorStop(0, `rgba(255,224,140,${pow})`); bg.addColorStop(.2, `rgba(255,170,40,${pow})`); bg.addColorStop(.5, `rgba(235,90,10,${.95 * pow + .05})`);
+    bg.addColorStop(.85, 'rgba(90,18,0,.97)'); bg.addColorStop(1, 'rgba(30,4,0,.98)');
+    c.fillStyle = bg; c.fillRect(0, 0, LW, LH);
+    c.save(); c.translate(cx, cy); c.globalCompositeOperation = 'lighter';
+    // 放射光（ゆっくり回転＋鼓動 1.5Hz）
+    const beat = 0.75 + 0.25 * Math.sin(e / 106);
+    c.rotate(e / 3000);
+    for (let i = 0; i < 28; i++) {
+      c.rotate(Math.PI * 2 / 28);
+      const w = (i % 3 === 0 ? 70 : 34) * (e < ANT ? e / ANT : 1);
+      const g = c.createLinearGradient(0, 0, 760, 0);
+      g.addColorStop(0, `rgba(255,236,170,${.3 * beat})`); g.addColorStop(1, 'rgba(255,120,20,0)');
+      c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.lineTo(760, -w); c.lineTo(760, w); c.fill();
+    }
+    c.restore();
+    // 溜め: 外から中心へ集まる光の線
+    if (e < ANT + 80) {
+      c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(255,230,150,.8)'; c.lineCap = 'round';
+      for (let i = 0; i < 60; i++) {
+        const a = i * 2.39996, k = ((e / ANT) + (i % 7) / 7) % 1, r0 = 700 * (1 - k), r1 = r0 + 90;
+        c.lineWidth = 1 + (i % 4);
+        c.beginPath(); c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * .7); c.lineTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * .7); c.stroke();
+      }
+      c.restore();
+    }
+    // 着弾以降: 飛び散る破片・火花・きらめき
+    if (e >= ANT) {
+      const ea = e - ANT;
+      if (!J.landed) { J.landed = true; J.onLand?.(); this.flash('#fff7d0', 110); this.shake(10 + J.tier * 5, 320); }
+      c.save(); c.globalCompositeOperation = 'lighter';
+      for (const sd of J.shards) {
+        const k = ea / 1000, x = cx + sd.vx * k * (1 - k * .18), y = cy + sd.vy * k + 120 * k * k;
+        if (x < -80 || x > LW + 80 || y > LH + 80) continue;
+        c.save(); c.translate(x, y); c.rotate(sd.r + sd.vr * k); c.scale(sd.s, sd.s);
+        const g = c.createLinearGradient(-20, -20, 20, 20); g.addColorStop(0, '#fff6c0'); g.addColorStop(.5, `hsl(${sd.h},100%,60%)`); g.addColorStop(1, 'rgba(120,30,0,.6)');
+        c.fillStyle = g; c.globalAlpha = fade * Math.max(0, 1 - k * .35);
+        c.beginPath(); c.moveTo(0, -22); c.lineTo(14, 10); c.lineTo(-12, 16); c.closePath(); c.fill();
+        c.restore();
+      }
+      // 火花（中心から走る線）
+      for (let i = 0; i < 46; i++) {
+        const a = i * 2.39996, sp = 300 + (i * 97) % 500, k = ((ea / 900) + (i % 9) / 9) % 1;
+        const r = 80 + sp * k, len = 40 + 60 * (1 - k);
+        c.strokeStyle = `rgba(255,${200 + (i % 5) * 10},120,${(1 - k) * .9})`; c.lineWidth = 2.5 * (1 - k) + .5;
+        c.beginPath(); c.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r * .75); c.lineTo(cx + Math.cos(a) * (r + len), cy + Math.sin(a) * (r + len) * .75); c.stroke();
+      }
+      // きらめき（十字星）
+      for (let i = 0; i < 30; i++) {
+        const x = (i * 211 + 37) % LW, y = (i * 137 + 91) % LH, tw = Math.max(0, Math.sin(e / 170 + i * 1.9)), r = (3 + (i % 4) * 2.5) * tw;
+        if (r < .5) continue;
+        c.fillStyle = '#fffbe8';
+        c.beginPath(); c.moveTo(x, y - r * 3.2); c.lineTo(x + r * .5, y); c.lineTo(x, y + r * 3.2); c.lineTo(x - r * .5, y); c.fill();
+        c.beginPath(); c.moveTo(x - r * 3.2, y); c.lineTo(x, y + r * .5); c.lineTo(x + r * 3.2, y); c.lineTo(x, y - r * .5); c.fill();
+      }
+      c.restore();
+    }
+    // 数字: 数え上げ → 確定で二撃目
+    if (e >= ANT) {
+      const ea = e - ANT, kc = Math.min(1, ea / CNT);
+      const val = kc >= 1 ? J.n : Math.floor(J.n * (1 - (1 - kc) ** 2.2));
+      if (val !== J.shown) {
+        if (J.shown >= 0 && val !== J.n && now - (J.lastTick ?? 0) > 45) { J.onTick?.(kc); J.lastTick = now; }
+        J.shown = val; J.img = renderJackText(`+${val}`, '枚');
+      }
+      if (kc >= 1 && !J.final) {
+        J.final = true; J.tf = now; J.onFinal?.(); this.shake(8 + J.tier * 4, 260);
+        const N = [10, 26, 44, 70][J.tier];
+        for (let i = 0; i < N; i++) J.coins.push({ x: 60 + Math.random() * 840, y: -40 - Math.random() * 260, vy: 160 + Math.random() * 260, vx: (Math.random() - .5) * 120, r: 16 + Math.random() * 14, sp: 4 + Math.random() * 8, ph: Math.random() * 6 });
+      }
+      // 拡大して飛び込み → 一瞬止め → わずかに戻って着地。確定時にもう一度ドン
+      const p = ea < 90 ? 2.6 - (ea / 90) * 1.5 : ea < 160 ? 1.1 : ea < 300 ? 1.1 - (ea - 160) / 140 * .1 : 1;
+      const p2 = J.final ? 1 + .14 * Math.max(0, 1 - (now - J.tf!) / 260) : 1;
+      const breathe = 1 + .015 * Math.sin(e / 160);
+      const img = J.img!, k = Math.min(940 / img.width, 400 / img.height) * p * p2 * breathe;
+      c.save(); c.translate(cx, cy + 10); c.scale(k, k);
+      // 文字の背後を暗く締めてコントラストを出す（明るい背景に金が溶けないように）
+      const dk = c.createRadialGradient(0, 0, 20, 0, 0, img.width * .62);
+      dk.addColorStop(0, 'rgba(40,6,0,.62)'); dk.addColorStop(.7, 'rgba(60,10,0,.35)'); dk.addColorStop(1, 'rgba(60,10,0,0)');
+      c.fillStyle = dk; c.beginPath(); c.ellipse(0, 0, img.width * .62, img.height * .62, 0, 0, Math.PI * 2); c.fill();
+      c.drawImage(img, -img.width / 2, -img.height / 2);
+      // 光の帯が文字を斜めに流れる
+      const sw = ((e * 1.1) % 2200) - 1100;
+      c.globalCompositeOperation = 'source-atop';
+      c.restore();
+      c.save(); c.translate(cx, cy + 10); c.scale(k, k);
+      const lay = jackShine(img, sw);
+      c.globalCompositeOperation = 'lighter'; c.drawImage(lay, -img.width / 2, -img.height / 2);
+      c.restore();
+      // 金のリング（着弾・確定）
+      for (const [t1, big] of [[f.t0 + ANT, 1], [J.tf ?? 0, 1.4]] as [number, number][]) {
+        if (!t1) continue;
+        const kr = (now - t1) / 600; if (kr < 0 || kr > 1) continue;
+        c.save(); c.globalCompositeOperation = 'lighter'; c.strokeStyle = `rgba(255,230,150,${(1 - kr) * .9})`; c.lineWidth = 18 * (1 - kr) + 2;
+        c.beginPath(); c.ellipse(cx, cy, 120 + 520 * kr * big, (120 + 520 * kr * big) * .55, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+      }
+    }
+    // コインの雨
+    for (const co of J.coins) {
+      const k = (now - J.tf!) / 1000, x = co.x + co.vx * k, y = co.y + co.vy * k + 380 * k * k;
+      if (y > LH + 40) continue;
+      const sx = Math.cos(co.ph + co.sp * k);
+      c.save(); c.translate(x, y); c.scale(Math.max(.12, Math.abs(sx)), 1);
+      const g = c.createRadialGradient(-co.r * .3, -co.r * .3, 2, 0, 0, co.r);
+      g.addColorStop(0, '#fffbe0'); g.addColorStop(.45, '#ffcc33'); g.addColorStop(1, '#9a5200');
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, co.r, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#7a3c00'; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, co.r * .68, 0, Math.PI * 2); c.stroke();
+      c.restore();
+    }
+    if (f.a) this.label(c, f.a, 480, 64, 34, '#fff3c0');
+    if (J.tier === 3 && J.final) this.metal(c, 'MEGA GET!!', 480, 470, 58, 'red', now);
+    c.restore();
   }
 
   /** 金の唐草装飾だけ（3D の WIN の背後） */
@@ -871,4 +1008,73 @@ export class GunLcd {
     c.strokeStyle = 'rgba(255,200,120,0.7)'; c.lineWidth = 2;
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + x; c.beginPath(); c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); c.lineTo(x + Math.cos(a) * r * 1.8, y + Math.sin(a) * r * 1.8); c.stroke(); }
   }
+}
+
+
+// ---- 獲得枚数の立体文字（参考: 厚い押し出し＋内側に同心の溝がある金のブロック文字） ----
+interface Jack { n: number; tier: number; shown: number; img: HTMLCanvasElement | null; landed: boolean; final: boolean; tf?: number; lastTick?: number;
+  title?: string; onTick?: (k: number) => void; onLand?: () => void; onFinal?: () => void;
+  coins: { x: number; y: number; vy: number; vx: number; r: number; sp: number; ph: number }[];
+  shards: { vx: number; vy: number; r: number; vr: number; s: number; h: number }[] }
+function makeShards(tier: number) {
+  const n = [14, 26, 38, 50][tier];
+  return Array.from({ length: n }, (_, i) => { const a = i * 2.39996 + Math.random() * .3, sp = 300 + Math.random() * 700;
+    return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .7, r: Math.random() * 6, vr: (Math.random() - .5) * 10, s: .6 + Math.random() * 1.4, h: 25 + Math.random() * 25 }; });
+}
+const jackCache = new Map<string, HTMLCanvasElement>();
+export function renderJackText(main: string, unit: string): HTMLCanvasElement {
+  const key = main + unit; const hit = jackCache.get(key); if (hit) return hit;
+  const S = 300, U = S * .62;
+  const fMain = `italic 900 ${S}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  const fUnit = `900 ${U}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
+  const m = document.createElement('canvas').getContext('2d')!;
+  m.font = fMain; const wM = m.measureText(main).width; m.font = fUnit; const wU = m.measureText(unit).width;
+  const D = 46, pad = 56, W = Math.ceil(wM + wU + 20 + pad * 2 + D), H = Math.ceil(S * 1.25 + pad * 2 + D);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d')!; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+  const base = pad + S * .98;
+  const segs: [string, string, number, number][] = [[main, fMain, pad, base], [unit, fUnit, pad + wM + 20, base - S * .04]];
+  // 1) 押し出し（右下奥へ。奥ほど暗い銅色）
+  for (let i = D; i > 0; i--) {
+    const k = i / D;
+    c.fillStyle = `rgb(${Math.round(120 - 95 * k)},${Math.round(46 - 40 * k)},${Math.round(6 - 5 * k)})`;
+    for (const [s, f, x, y] of segs) { c.font = f; c.fillText(s, x + i * .7, y + i * .9); }
+  }
+  // 押し出し側面の縁取り（立体の稜線）
+  c.strokeStyle = 'rgba(255,190,90,.55)'; c.lineWidth = 2;
+  for (const [s, f, x, y] of segs) { c.font = f; c.strokeText(s, x + D * .7, y + D * .9); }
+  // 2) 外周: 黒→金→焦げ茶の縁
+  for (const [w, col] of [[30, '#160600'], [22, '#ffd060'], [14, '#4a1c00']] as [number, string][]) {
+    c.lineWidth = w; c.strokeStyle = col; for (const [s, f, x, y] of segs) { c.font = f; c.strokeText(s, x, y); }
+  }
+  // 3) 前面: 金のグラデーション＋内側に同心の溝（source-atop で縁取りを内側にだけ描く）
+  const fc = document.createElement('canvas'); fc.width = W; fc.height = H;
+  const x2 = fc.getContext('2d')!; x2.textBaseline = 'alphabetic'; x2.lineJoin = 'round';
+  const g = x2.createLinearGradient(0, base - S * .78, 0, base + 10);
+  g.addColorStop(0, '#fff6c8'); g.addColorStop(.2, '#ffd23a'); g.addColorStop(.44, '#ff9a10'); g.addColorStop(.5, '#7a2800'); g.addColorStop(.6, '#d06400'); g.addColorStop(.85, '#ffc03a'); g.addColorStop(1, '#ffe89a');
+  x2.fillStyle = g; for (const [s, f, x, y] of segs) { x2.font = f; x2.fillText(s, x, y); }
+  x2.globalCompositeOperation = 'source-atop';
+  for (const [w, col] of [[30, 'rgba(70,20,0,.98)'], [23, '#ffd860'], [16, 'rgba(110,40,0,.95)'], [10, '#fff0a8'], [5, 'rgba(150,64,0,.9)']] as [number, string][]) {
+    x2.lineWidth = w; x2.strokeStyle = col; for (const [s, f, x, y] of segs) { x2.font = f; x2.strokeText(s, x, y); }
+  }
+  // 上半分の照り返し
+  const hl = x2.createLinearGradient(0, base - S * .8, 0, base - S * .35); hl.addColorStop(0, 'rgba(255,255,255,.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  x2.fillStyle = hl; x2.fillRect(0, 0, W, H);
+  c.drawImage(fc, 0, 0);
+  jackCache.set(key, cv); if (jackCache.size > 400) jackCache.delete(jackCache.keys().next().value!);
+  return cv;
+}
+/** 文字の形に沿って流れる光の帯（加算で重ねる） */
+let shineCv: HTMLCanvasElement | null = null;
+function jackShine(img: HTMLCanvasElement, x: number) {
+  if (!shineCv) shineCv = document.createElement('canvas');
+  const cv = shineCv; if (cv.width !== img.width || cv.height !== img.height) { cv.width = img.width; cv.height = img.height; }
+  const c = cv.getContext('2d')!; c.clearRect(0, 0, cv.width, cv.height);
+  c.globalCompositeOperation = 'source-over'; c.drawImage(img, 0, 0);
+  c.globalCompositeOperation = 'source-in';
+  const cx = cv.width / 2 + x;
+  const g = c.createLinearGradient(cx - 80, 0, cx + 80, cv.height);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,250,220,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
+  return cv;
 }

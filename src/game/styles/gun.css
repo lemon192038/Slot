@@ -465,3 +465,13 @@
 .m-gun .win-cv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .m-gun .snipe-fx.shot2 .fly-reward { display: none; }
 .m-gun .snipe-fx.shot2 .fly-bullet { left: 0; top: 0; margin: 0; transform-origin: 0 0; animation: none !important; will-change: transform, opacity; }
+/* 獲得枚数の大告知中: 筐体ごと金色に光る（鼓動は約1.6Hz・明滅は1秒3回未満） */
+.m-gun .cabinet.jack { box-shadow: 0 0 0 4px #ffb020, 0 0 40px 10px rgba(255,150,20,.85), 0 0 120px 30px rgba(255,110,0,.55); animation: jk-glow .62s ease-in-out infinite alternate; }
+@keyframes jk-glow { from { filter: brightness(1) saturate(1.1); } to { filter: brightness(1.22) saturate(1.35); } }
+.m-gun .cabinet.jack .led { animation-duration: .28s; background: repeating-linear-gradient(180deg, #fff6c0 0 8px, #ff8a10 8px 18px, #ff3a00 18px 22px); background-size: 100% 44px;
+  box-shadow: 0 0 18px #ffa020, 0 0 44px #ff6a00; width: 11px; }
+.m-gun .cabinet.jack .light-bar { filter: brightness(1.5) saturate(1.4); box-shadow: 0 0 30px #ff7a10, 0 0 70px #ff4a00; }
+.m-gun .cabinet.jack .logo-plate { filter: brightness(1.45); box-shadow: 0 0 34px #ff9a20, 0 0 80px rgba(255,90,0,.7); }
+.m-gun .cabinet.jack .screen { box-shadow: inset 0 0 0 3px #ffd060, 0 0 36px #ffb020, 0 0 90px rgba(255,120,0,.75); }
+.m-gun .cabinet.jack[data-jt="3"] .screen, .m-gun .cabinet.jack[data-jt="2"] .screen { animation: jk-frame 1.2s linear infinite; }
+@keyframes jk-frame { 0% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff3a3a, 0 0 90px #ff7a10; } 33% { box-shadow: inset 0 0 0 3px #fff, 0 0 40px #ffd23f, 0 0 90px #ffb020; } 66% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff9a20, 0 0 90px #ff3a00; } 100% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff3a3a, 0 0 90px #ff7a10; } }

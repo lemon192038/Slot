@@ -117,6 +117,25 @@ export class MachineScreen {
   }
   private lampT = 0;
   /** 筐体全体を一瞬光らせる */
+  /** 獲得枚数の大告知（液晶＋筐体ごと光らせる） */
+  private async jackpot(n: number, title?: string) {
+    const cab = this.$('.cabinet');
+    const tier = n >= 500 ? 3 : n >= 200 ? 2 : n >= 50 ? 1 : 0;
+    if (tier >= 1) sound.riser(0.4);
+    this.lamp('gold', 900);
+    const dur = this.lcd.jack(n, {
+      title,
+      onLand: () => { sound.hit(); this.vibe([50]); cab.classList.add('jack'); cab.dataset.jt = String(tier); },
+      onTick: k => sound.tick(k),
+      onFinal: () => {
+        sound.jackpot(tier); this.vibe(tier >= 2 ? [90, 40, 90] : [60]);
+        this.lamp('gold', 2400);
+        if (tier >= 1) this.reels.setFlash('gold', 1000);
+      },
+    });
+    await sleep(dur);
+    cab.classList.remove('jack');
+  }
   private blinkCab(ms = 600) { const cab = this.$('.cabinet'); cab.classList.remove('blink'); void cab.offsetWidth; cab.classList.add('blink'); setTimeout(() => cab.classList.remove('blink'), ms); }
 
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, label: string, private onExit: (msg?: string) => void) {
@@ -683,15 +702,15 @@ export class MachineScreen {
           if (e.win) {
             L.stamp(Math.random() < 0.5 ? 'HEAD SHOT' : 'THE END', '#ffffff', 1000); this.lamp('rainbow', 1800); this.lcd.flash('#fff', 120); await sleep(900);
             this.reels.setFlash('rainbow', 1500); this.lamp('rainbow', 2600); this.blinkCab(); L.burst();
-            L.win(e.reward === 'COIN' ? `差枚 +${e.n}枚` : `特化ゾーン ${SP_NAMES[e.reward]}!!`);
-            sound.fanfare('at'); this.vibe([80, 50, 80]); await sleep(2600);
+            if (e.reward === 'COIN') await this.jackpot(e.n, 'TARGET DOWN!!');
+            else { L.win(`特化ゾーン ${SP_NAMES[e.reward]}!!`); sound.fanfare('at'); this.vibe([80, 50, 80]); await sleep(2600); }
             L.say(RAY, line('SC_WIN'), 2000);
           } else { L.lose('撃ち抜けず…'); L.say(RAY, line('SC_LOSE'), 2000); this.lamp('off', 1000); sound.lose(); await sleep(1400); }
           break;
         case 'PB_RIGHT': L.title('3 WINS!!', 'ファントムバトル権利獲得!!', 'rainbow', 3000); sound.fanfare('uat'); await sleep(2800); break;
         case 'LAC_START': this.lamp('gold', 1500); L.cutin('LAST CHANCE', '#ffd23f', 'レア役で継続CHANCE!?'); sound.cutin(); await sleep(1500); break;
         case 'SP_START': L.burst('#9a4aff'); this.lamp('purple', 2800); this.blinkCab(); L.title(SP_NAMES[e.kind], '上乗せ特化ゾーン突入!!', e.kind === 'BE' ? 'rainbow' : '#7a4aff', 2800); sound.fanfare('uat'); await sleep(2600); break;
-        case 'SP_END': L.result(SP_NAMES[e.kind], e.got); this.lamp('rainbow', 2600); sound.fanfare('small'); await sleep(2700); break;
+        case 'SP_END': await this.jackpot(e.got, `${SP_NAMES[e.kind]} RESULT`); break;
         case 'PB_START': L.flare('#d070ff'); this.lamp('purple', 1800); L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? 'ULTIMA! 勝率大幅アップ' : '上位ATをかけた5G  勝利期待度 約50%'); sound.cutin(); await sleep(1500);
           L.say('ファントム', 'その銃で、俺を撃てるか？', 2400, true); await sleep(1300); L.say(RAY, line('PB'), 2400); await sleep(600); break;
         case 'PB_END':
@@ -723,9 +742,8 @@ export class MachineScreen {
     void d;
     if (charge > 0) { L.bigAdd(charge, 'G'); sound.add(); this.lamp('cyan', 1400); await sleep(1300); }
     if (adds > 0) {
-      L.bigAdd(adds, '枚'); sound.add(); this.lamp(adds >= 100 ? 'rainbow' : adds >= 60 ? 'gold' : adds >= 50 ? 'red' : 'purple', 1600);
-      if (adds >= 100) { this.reels.setFlash('rainbow', 1400); this.blinkCab(); }
-      await sleep(1300);
+      if (adds >= 20) await this.jackpot(adds);
+      else { L.bigAdd(adds, '枚'); sound.add(); this.lamp('purple', 1600); await sleep(1300); }
     }
   }
 
