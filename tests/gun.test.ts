@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
+  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, SC_COIN_PER, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   THE_END_HOLES, BLADE_CEIL, drawGoal, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
 import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
@@ -73,7 +73,7 @@ describe('IRON SIGHT 状態遷移', () => {
     const r = applyStops(st, dec(st, [{ t: 'SC_RESULT', win: true, reward: 'COIN', n: 20 }]), NO_WIN, zero);
     expect(r.state.wins).toBe(3);
     expect(r.state.pbRight).toBe(true);
-    expect(r.state.remain).toBe(1 + 3 + 20);
+    expect(r.state.remain).toBe(1 + 20);           // ターゲットチャンス中は差枚を消化しない
     const a = { ...r.state, remain: 1 };
     expect(applyStops(a, dec(a, [], 'BELL_1'), BELL, zero).state.mode).toBe('PB');
   });
@@ -297,7 +297,7 @@ describe('IRON SIGHT 目押し・ナビ', () => {
     }
     let seen = 0;
     for (let i = 0; i < 3000; i++) {
-      const d = lever(base({ mode: 'SC', scLeft: 1 + (i % 5), scCircles: 3, remain: 100 }), 1, Math.random);
+      const d = lever(base({ mode: 'SP', spKind: 'NB', spLeft: 5, remain: 100 }), 1, Math.random);
       if (d.circles && PUSH_BELL[d.role] !== undefined) { seen++; expect(d.navi).toBeNull(); expect(d.order).toEqual([]); }
     }
     expect(seen).toBeGreaterThan(0);
@@ -352,13 +352,41 @@ describe('IRON SIGHT 目押し・ナビ', () => {
     expect(r.state.czWin).toBe(true);
     expect(r.state.czLeft).toBe(CZ_GAMES - 3 + 5);
   });
-  it('ターゲットチャンス: 前半の小役でサークルを貯め、ジャッジGに貯めた数だけ出現', () => {
+  it('ターゲットチャンス: ATの効果なし（ハズレ固定・払い出し/差枚消化なし）、サークルとジャッジは目押しのみで決まる', () => {
+    const L = IRON_REELS.len;
+    // 中リール中段(セル3)にバレットが止まるハズレ目と、止まらないハズレ目
+    let hit: number[] = [], miss: number[] = [];
+    for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) {
+      if (evaluate([a, b, c], IRON_REELS).wins.length) continue;
+      const r = circleResult([a, b, c], [3], IRON_REELS);
+      if (!hit.length && r.hits.length && !r.sevens.length) hit = [a, b, c];
+      if (!miss.length && !r.hits.length && !r.sevens.length) miss = [a, b, c];
+    }
+    for (let i = 0; i < 400; i++) {
+      const d = lever(base({ mode: 'SC', scLeft: 2 + (i % 4), scCircles: i % 5, remain: 100, ggoInit: true }), 1, Math.random);
+      expect(d.role).toBe('NONE');
+      expect(d.navi).toBeNull();
+      expect(d.circles?.cells).toEqual([3]);
+      expect(d.acts.some(a => a.t === 'ADD' || a.t === 'SC_RESULT')).toBe(false);
+    }
     let st = base({ mode: 'SC', scLeft: 5, remain: 100 });
-    st = applyStops(st, dec(st, [{ t: 'SC_CIRCLE', n: 2 }]), NO_WIN, zero).state;
-    st = applyStops(st, dec(st, [{ t: 'SC_CIRCLE', n: 3 }]), NO_WIN, zero).state;
-    expect(st.scCircles).toBe(5);
-    const j = lever({ ...st, scLeft: 1 }, 1, Math.random);
-    if (!j.freeze && j.circles) expect(j.circles.cells.length).toBeLessThanOrEqual(5);
+    const d1 = lever(st, 1, Math.random);
+    const s1 = applyStops(st, d1, hit, zero).state;
+    expect(s1.scCircles).toBe(1);
+    expect(s1.remain).toBe(100);                 // 差枚は減らない
+    const s2 = applyStops(s1, lever(s1, 1, Math.random), miss, zero).state;
+    expect(s2.scCircles).toBe(1);
+    // ジャッジG: 1+獲得数のサークル。1発でも止めれば勝ち（命中数×SC_COIN_PER）、0なら負け
+    st = { ...s2, scLeft: 1 };
+    const j = lever(st, 1, Math.random);
+    expect(j.circles?.cells.length).toBe(2);
+    const r0 = j.acts.find(a => a.t === 'SC_RESULT') as { win: boolean; skill?: boolean };
+    expect(r0).toMatchObject({ win: false, skill: true });
+    const won = applyStops(st, j, hit, zero);
+    const real = circleResult(hit, j.circles!.cells, IRON_REELS);
+    expect(won.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true, reward: 'COIN', n: (real.hits.length + real.sevens.length) * SC_COIN_PER });
+    const lost = applyStops(st, j, miss, zero);
+    expect(lost.events.find(e => e.t === 'SC_END')).toMatchObject({ win: false });
   });
   it('左リール上段の緑7は命中チャンスのあるゲームでだけ（目押しで）止まる', () => {
     const g7at = [7, 8].map(p => (p + 1) % L);  // 上段に緑7が来る中段位置

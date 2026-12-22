@@ -36,7 +36,7 @@ export const ITEM_NAMES: Record<ItemKind, string> = { BLADE: 'ビームブレー
 export type ItemColor = 'blue' | 'green' | 'red';
 export const LCD_MODE_NAMES: Record<LcdMode, string> = { A: '通常A', B: '通常B', C: '通常C', D: '通常D', H: '天国' };
 export const CHAIN_MODES: Mode[] = ['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'];
-const CONSUME: Mode[] = ['AT', 'SC', 'UAT'];          // 差枚を消化するモード（特化・上位CZ・ラストチャンス中は停止）
+const CONSUME: Mode[] = ['AT', 'UAT'];                // 差枚を消化するモード（ターゲットチャンス・特化・上位CZ・ラストチャンス中は停止）
 export const BET = 3;
 export const AT_CEIL = 1200;     // 天井1: AT間 実ゲーム数
 export const CZ_CEIL = 499;      // 天井2: CZ間 実ゲーム数（液晶800Gでも到達）
@@ -47,6 +47,15 @@ export const CZ_FRONT = 10;
 export const CHG_GAMES = 8;
 export const EP_GAMES = 40;
 export const SC_GAMES = 5;
+/** ターゲットチャンス（目押しのみで決まる）: ジャッジGのサークル上限、命中1発あたりの上乗せ、全弾命中（上限数）で特化ゾーン */
+export const SC_MAX_CIRCLES = 4;
+export const SC_COIN_PER = 10;
+/** 赤サークルに7を止めたときの上乗せ */
+export const SC_SEVEN_COIN = 60;
+/** ターゲットチャンスの目押し許容（押し位置の図柄のまま＝ビタ押し） */
+export const SC_TOL = 0;
+/** サークル4個のときの赤サークル（右リール上段）: 7を止めれば大量上乗せ */
+export const SC_SEVEN_CELL = 4;
 export const LAC_GAMES = 5;
 export const PB_GAMES = 5;
 export const PULLBACK_GAMES = 50;
@@ -150,7 +159,7 @@ export type Act =
   | { t: 'GOAL'; n: number; lcd: LcdMode } | { t: 'CZ'; why: string } | { t: 'CHG' } | { t: 'CHARGE'; n: number; per?: number }
   | { t: 'AT_WIN'; why: string } | { t: 'HIGH' } | { t: 'BULLET'; full: boolean }
   | { t: 'CZ_RESULT'; win: boolean; rev: boolean } | { t: 'THE_END' } | { t: 'EP' }
-  | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind }
+  | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind; skill?: boolean }
   | { t: 'ADD'; n: number; kind?: 'BREAK' | 'BIG'; per?: number; sv?: number } | { t: 'AT_HIGH' } | { t: 'SP'; kind: SpKind }
   | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
   | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' } | { t: 'SC_CIRCLE'; n: number } | { t: 'GGO'; mode: Special | null } | { t: 'RP_FLASH' };
@@ -278,6 +287,8 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   const mode = st.mode;
   const inChain = CHAIN_MODES.includes(mode);
   let role = drawRole(inChain ? TABLES.AT : NORMAL_TABLE, rng());
+  // ターゲットチャンス中は AT の効果なし（小役・レア役・上乗せ・払い出しなし）。役はハズレ固定で、結果はすべて目押しで決まる
+  if (mode === 'SC') role = 'NONE';
   // 特化ゾーン・上位AT中のレアベル（約1/46）: 色目押しナビ。中・右リール中段に指定図柄を目押しで止めると大量上乗せ
   const cnaviZone = (mode === 'SP' && ['NB', 'UNB', 'WP'].includes(st.spKind)) || mode === 'UAT';
   const cnavi = cnaviZone && rng() < (mode === 'UAT' ? 1 / 160 : 1 / 46) ? pick(rng, [['W7', 50], ['G7', 30], ['BA', 20]]) : null;
@@ -287,7 +298,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   const acts: Act[] = [];
   let circles: Circles | null = null;
   const freeze = role === 'CH_S' && !inChain && rng() < 1 / 30;      // プレミアムチェリー＋ロングフリーズ（通常時）
-  const atFreeze = inChain && mode !== 'PB' && rng() < 1 / 8192;      // AT中フリーズ → スナイパーアタック
+  const atFreeze = inChain && mode !== 'PB' && mode !== 'SC' && rng() < 1 / 8192;      // AT中フリーズ → スナイパーアタック
   if (freeze) { tier = 'PREMIUM'; acts.push({ t: 'FREEZE' }); }
 
   const weak = weakRare(role, tier), strong = strongRare(role, tier);
@@ -372,22 +383,15 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     }
   } else if (mode === 'SC') {
     if (st.scLeft > 1) {
-      // 前半: 小役でサークルを獲得（レア役は複数）
-      const n = strong ? 3 : weak ? 2 : role === 'BELL_CMN' ? 1 : isBell(role) ? (rng() < 0.3 ? 1 : 0) : role === 'RP' && rng() < 0.15 ? 1 : 0;
-      if (n) acts.push({ t: 'SC_CIRCLE', n });
+      // 1〜4G目: 中リール中段にサークル1個。バレットを目押しで止めるとサークル+1（ジャッジGで出る数が増える）
+      circles = { ...makeCircles(rng, role, true, 1, 1, 0), tol: SC_TOL };
     } else {
-      // ジャッジG: 貯めたサークルが出現。止めてよいマスにバレット/7を目押しで止めれば勝利（強レア役は勝利濃厚）
-      const n = Math.max(1, Math.min(6, st.scCircles));
-      let hits = 0, sevens = 0;
-      for (let k = 0; k < n; k++) { if (rng() < SC_SEVEN_P) sevens++; else if (rng() < GSET.scHit[si]) hits++; }
-      circles = makeCircles(rng, role, true, n, hits, sevens, n >= 4);
-      const u = strong ? 0 : rng(), b = GSET.scBase[si];
-      acts.push({
-        t: 'SC_RESULT', win: u < b, u, b,
-        reward: pick<'COIN' | SpKind>(rng, [['COIN', 93], ['NB', 6], ['WP', 1]]),
-        rs: pick<SpKind>(rng, [['NB', 55], ['WP', 35], ['UNB', 10]]),
-        n: pick(rng, [[100, 85], [150, 10], [200, 4], [300, 1]]),
-      });
+      // ジャッジG: 1＋獲得数のサークル（最大5）。止めたバレットの数で報酬が決まる（抽選なし）
+      const n = Math.max(1, Math.min(SC_MAX_CIRCLES, 1 + st.scCircles));
+      const c0 = makeCircles(rng, role, true, n, n, 0, n >= 4);
+      const sev = n >= SC_MAX_CIRCLES ? [SC_SEVEN_CELL] : [];
+      circles = { ...c0, hits: c0.cells.filter(c => !sev.includes(c)), sevens: sev, tol: SC_TOL, g7: true };
+      acts.push({ t: 'SC_RESULT', win: false, reward: 'COIN', n: 0, skill: true });
     }
   } else if (mode === 'PB') {
     if (rng() < 0.45) {
@@ -472,7 +476,13 @@ const END_SCREENS: [string, number, number][] = [
 const TROPHIES: ['bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow', number][] = [['bronze', 2], ['silver', 3], ['gold', 4], ['bolt', 5], ['rainbow', 6]];
 
 /** ターゲットチャンスのジャッジ: 実際の着地を含むポイントで勝敗、7着地なら特化ゾーン */
-function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, landed: number, sev: boolean) {
+function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, landed: number, sev: boolean, circles = 0) {
+  if (r.skill) {
+    // 目押しのみ: 1発でも止めれば勝利。バレット命中数×SC_COIN_PER枚＋赤サークルの7で SC_SEVEN_COIN 枚
+    void circles;
+    const bt = landed - (sev ? 1 : 0);
+    return { ...r, win: landed > 0, reward: 'COIN' as const, n: bt * SC_COIN_PER + (sev ? SC_SEVEN_COIN : 0), kill: landed >= 2 };
+  }
   if (r.u === undefined) return r;
   const win = r.win || landed > 0;
   const reward: 'COIN' | SpKind = !win ? 'COIN' : sev && r.rs ? r.rs : r.reward;
@@ -654,15 +664,20 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     }
     case 'SC': {
       s.atG++; s.scLeft--;
-      const got = has('SC_CIRCLE');
+      const landed = circ.hits.length + circ.sevens.length;
+      const got = has('SC_CIRCLE');    // 旧仕様（テスト用）
       if (got) { s.scCircles = Math.min(6, s.scCircles + got.n); events.push({ t: 'SC_CIRCLES', n: s.scCircles }); }
+      else if (s.scLeft > 0 && landed > 0 && s.scCircles < SC_MAX_CIRCLES - 1) {
+        s.scCircles = Math.min(SC_MAX_CIRCLES - 1, s.scCircles + landed); events.push({ t: 'SC_CIRCLES', n: 1 + s.scCircles });
+      }
       const r0 = has('SC_RESULT');
-      const r = r0 && scJudge(r0, circ.hits.length + circ.sevens.length, circ.sevens.length > 0);
+      const r = r0 && scJudge(r0, landed, circ.sevens.length > 0, d.circles?.cells.length ?? 0);
       if (s.scLeft <= 0 && r) {
         s.atG = 0; s.scAt = s.scStock > 0 ? 3 : pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
         s.mode = 'AT';
         if (r.win) {
-          s.wins = Math.min(3, s.wins + 1); s.setWins++;
+          // 目押しのジャッジは2発以上の命中で「撃破」（上位CZ権利の勝利数に数える）
+          if (!r.skill || (r as { kill?: boolean }).kill) { s.wins = Math.min(3, s.wins + 1); s.setWins++; }
           events.push({ t: 'SC_END', win: true, reward: r.reward, n: r.n, wins: s.wins });
           if ((s.wins >= 3 || s.scBoss) && !s.pbRight) { s.pbRight = true; events.push({ t: 'PB_RIGHT' }); }
           if (r.reward === 'COIN') addCoins(r.n); else startSP(r.reward, r.reward === 'UNB' ? 'UATNEW' : 'AT');

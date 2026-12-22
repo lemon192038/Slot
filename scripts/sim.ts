@@ -39,7 +39,8 @@ function pressCircle(d: any): number[] {
   for (const r of order) {
     pressed.push(r);
     const tg = targetsAt(d.role, d.flag, pressed, d.order ?? null);
-    if (aimMode === 'perfect') {
+    // human: 1リールごとに 60% で狙いどおり（最善の押し位置）、40% は適当押し
+    if (aimMode === 'perfect' || (aimMode === 'human' && Math.random() < 0.6)) {
       let best = -1, cands: number[] = [];
       for (let p = 0; p < L; p++) {
         const pos = decideStop(r, p, stopped, tg, RS, d.circles);

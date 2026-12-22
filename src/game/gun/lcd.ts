@@ -213,7 +213,7 @@ export class GunLcd {
     this.neonText(c, lac ? 'LAST CHANCE' : 'TARGET CHANCE', 440, 70, 50, lac ? '#ffd23f' : '#3aff9a', now);
     const left = lac ? this.hud.lacLeft : this.hud.scLeft;
     this.ring(c, 860, 90, left, lac ? '#ffd23f' : '#3aff9a', now);
-    this.label(c, lac ? `残り${left}G  レア役でターゲットチャンス!` : `残り${left}G  小役を引くほどチャンス!`, 480, 112, 22, '#fff');
+    this.label(c, lac ? `残り${left}G  レア役でターゲットチャンス!` : `残り${left}G  サークルにバレットを止めてサークル獲得!`, 480, 112, 22, '#fff');
     if (!lac) this.gauge(c, 120, 490, 720, 20, Math.min(1, this.hud.scPts / 160), '#ff5a2a');
   }
 
