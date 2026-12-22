@@ -172,9 +172,9 @@ export const SNIPE_FX = `<div class="snipe-fx">
   </div>
   <div class="sn-cams">
     <div class="cam c1"><div class="cam-in"><div class="c1-sky"></div><div class="c1-target"></div>
-      <div class="c1-scope"><i class="c1-h"></i><i class="c1-v"></i><i class="c1-ring"></i></div><div class="c1-barrel"></div><i class="c1-flash"></i></div><label>CAM 1<small>一人称</small></label></div>
-    <div class="cam c2"><div class="cam-in"><div class="c2-rig">${SIDE_SVG}<i class="c2-flash"></i></div><i class="c2-smoke s1"></i><i class="c2-smoke s2"></i><i class="c2-smoke s3"></i></div><label>CAM 2<small>三人称</small></label></div>
-    <div class="cam c3"><div class="cam-in"><div class="c3-brake"><i class="c3-bore"></i><i class="c3-port l"></i><i class="c3-port r"></i></div><i class="c3-flash"></i><i class="c3-round"></i></div><label>CAM 3<small>正面</small></label></div>
+      <div class="c1-scope"><i class="c1-h"></i><i class="c1-v"></i><i class="c1-ring"></i></div><div class="c1-barrel"></div><i class="c1-flash"></i></div><label>CAM 1</label></div>
+    <div class="cam c2"><div class="cam-in"><div class="c2-rig">${SIDE_SVG}<i class="c2-flash"></i></div><i class="c2-smoke s1"></i><i class="c2-smoke s2"></i><i class="c2-smoke s3"></i></div><label>CAM 2</label></div>
+    <div class="cam c3"><div class="cam-in"><div class="c3-brake"><i class="c3-bore"></i><i class="c3-port l"></i><i class="c3-port r"></i></div><i class="c3-flash"></i><i class="c3-round"></i></div><label>CAM 3</label></div>
   </div>
   <div class="sn-fly">
     <canvas class="fly-cv" width="860" height="1440"></canvas>

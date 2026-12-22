@@ -335,28 +335,29 @@ export class GunLcd {
         break;
       }
       case 'win': {
-        // 液晶の外周を虹と金の光の粒が額縁のように囲み、右上に斜めの金色「WIN」が着地して保持
+        // 炎のような赤橙の背景に、金の唐草装飾を左右に従えた立体の金「WIN」。下に報酬（金縁メタリックのゴシック）
         const e = now - f.t0;
         c.globalAlpha = Math.min(1, e / 120, (1 - t) * 6);
-        c.fillStyle = 'rgba(255,240,200,0.10)'; c.fillRect(0, 0, LW, LH);
-        const per = 2 * (LW + LH);
-        for (let i = 0; i < 150; i++) {
-          const d = ((i / 150) * per + e * 0.35 * (i % 2 ? 1 : -0.7)) % per;
-          let x: number, y: number;
-          if (d < LW) { x = d; y = 0; } else if (d < LW + LH) { x = LW; y = d - LW; } else if (d < 2 * LW + LH) { x = 2 * LW + LH - d; y = LH; } else { x = 0; y = per - d; }
-          const inw = 6 + ((i * 53) % 46) * (0.7 + 0.3 * Math.sin(e / 200 + i));   // 内側への広がり
-          x += x === 0 ? inw : x === LW ? -inw : 0; y += y === 0 ? inw : y === LH ? -inw : 0;
-          const sz = 2 + (i % 5);
-          c.fillStyle = i % 3 === 0 ? `hsl(${(i * 29 + e / 3) % 360},100%,70%)` : i % 3 === 1 ? '#ffe680' : '#fff';
-          c.shadowColor = c.fillStyle; c.shadowBlur = 8;
-          c.beginPath(); c.arc(x, y, sz * (0.6 + 0.4 * Math.sin(e / 90 + i)), 0, Math.PI * 2); c.fill();
-        }
-        c.shadowBlur = 0;
-        const sc = e < 180 ? 2.4 - e / 180 * 1.5 : e < 340 ? 0.9 + (e - 180) / 160 * 0.1 : 1;
-        c.save(); c.translate(650, 150); c.scale(sc, sc); c.transform(1, 0, -0.25, 1, 0, 0); c.rotate(-0.12);
-        this.metal(c, 'WIN', 0, 0, 170, 'gold', now);
+        const bg = c.createRadialGradient(480, 230, 20, 480, 230, 560);
+        bg.addColorStop(0, 'rgba(255,190,90,.95)'); bg.addColorStop(.35, 'rgba(230,70,20,.9)'); bg.addColorStop(.75, 'rgba(110,8,4,.88)'); bg.addColorStop(1, 'rgba(40,0,0,.8)');
+        c.fillStyle = bg; c.fillRect(0, 0, LW, LH);
+        // 放射光
+        c.save(); c.translate(480, 230); c.rotate(e / 2400); c.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 18; i++) { c.rotate(Math.PI / 9); c.fillStyle = 'rgba(255,220,140,.10)'; c.beginPath(); c.moveTo(0, 0); c.lineTo(700, -60); c.lineTo(700, 60); c.fill(); }
         c.restore();
-        if (f.b) this.label(c, f.b, 480, 420, 36, f.color!);
+        // きらめき
+        c.save(); c.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 46; i++) {
+          const x = (i * 211 + 37) % LW, y = (i * 137 + 91) % LH, tw = 0.5 + 0.5 * Math.sin(e / 110 + i * 1.7), r = (2 + (i % 4) * 2) * tw;
+          c.fillStyle = i % 3 ? '#fff2c0' : '#ffffff'; c.globalAlpha = Math.min(1, e / 120, (1 - t) * 6) * tw;
+          c.beginPath(); c.moveTo(x, y - r * 3); c.lineTo(x + r * .6, y); c.lineTo(x, y + r * 3); c.lineTo(x - r * .6, y); c.fill();
+          c.beginPath(); c.moveTo(x - r * 3, y); c.lineTo(x, y + r * .6); c.lineTo(x + r * 3, y); c.lineTo(x, y - r * .6); c.fill();
+        }
+        c.restore();
+        c.globalAlpha = Math.min(1, e / 120, (1 - t) * 6);
+        const sc = e < 180 ? 2.2 - e / 180 * 1.32 : e < 340 ? 0.88 + (e - 180) / 160 * 0.12 : 1;
+        this.goldWin(c, 480, 220, sc, now);
+        if (f.b) this.goldNum(c, f.b, 480, 450, 76, now);
         break;
       }
       case 'vs': {
@@ -609,6 +610,80 @@ export class GunLcd {
     c.fillStyle = g; c.fillRect(0, 0, LW, LH);
   }
   /** 金属調の立体文字（グラデーション＋濃い縁＋ハイライト＋発光） */
+  /** 金の唐草装飾（右側。左は鏡像で描く） */
+  private filigree(c: Ctx, gold: CanvasGradient) {
+    const paths: [string, number][] = [
+      ['M150 -50 C215 -135 330 -110 318 -40 C310 6 252 4 258 -34 C262 -58 292 -56 290 -38', 1],
+      ['M150 50 C215 135 330 110 318 40 C310 -6 252 -4 258 34 C262 58 292 56 290 38', 1],
+      ['M160 0 C220 -26 300 -14 360 0 C300 14 220 26 160 0 Z', 0],
+      ['M210 -92 C232 -150 280 -168 310 -150 C282 -142 256 -122 246 -92', 0],
+      ['M210 92 C232 150 280 168 310 150 C282 142 256 122 246 92', 0],
+    ];
+    for (const [d, open] of paths) {
+      const p = new Path2D(d);
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      c.lineWidth = open ? 20 : 8; c.strokeStyle = '#3a1800'; c.stroke(p);
+      if (!open) { c.fillStyle = gold; c.fill(p); }
+      c.lineWidth = open ? 12 : 3; c.strokeStyle = open ? gold : '#fff3c0'; c.stroke(p);
+      if (open) { c.lineWidth = 3; c.strokeStyle = 'rgba(255,250,220,.85)'; c.stroke(p); }
+    }
+    // 先端の玉飾り
+    for (const [x, y] of [[290, -38], [290, 38], [362, 0]]) {
+      const g = c.createRadialGradient(x - 3, y - 3, 1, x, y, 11); g.addColorStop(0, '#fff'); g.addColorStop(.4, '#ffd34a'); g.addColorStop(1, '#7a4200');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, 10, 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  /** 立体の金「WIN」（押し出し＋金の面＋白いハイライト帯＋流れる光） */
+  goldWin(c: Ctx, x: number, y: number, s: number, now: number) {
+    c.save(); c.translate(x, y); c.scale(s, s);
+    const gold = c.createLinearGradient(0, -120, 0, 120);
+    gold.addColorStop(0, '#fff6c8'); gold.addColorStop(.25, '#ffd040'); gold.addColorStop(.5, '#b8680a'); gold.addColorStop(.75, '#ffe070'); gold.addColorStop(1, '#8a4800');
+    for (const dir of [-1, 1]) { c.save(); c.scale(dir, 1); this.filigree(c, gold); c.restore(); }
+    c.font = '900 200px "Arial Black", "Helvetica Neue", Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const T = 'WIN';
+    // 押し出し（奥行き）
+    for (let i = 16; i > 0; i--) { const k = i / 16; c.fillStyle = `rgb(${Math.round(150 - 110 * k)},${Math.round(80 - 60 * k)},${Math.round(10 - 8 * k)})`; c.fillText(T, i * 0.5, i * 1.1); }
+    c.lineJoin = 'round';
+    c.lineWidth = 22; c.strokeStyle = '#2a1000'; c.strokeText(T, 0, 0);
+    c.lineWidth = 12; c.strokeStyle = gold; c.strokeText(T, 0, 0);
+    const face = c.createLinearGradient(0, -80, 0, 80);
+    face.addColorStop(0, '#fffbe0'); face.addColorStop(.16, '#ffe36a'); face.addColorStop(.38, '#fff'); face.addColorStop(.47, '#ffd24a');
+    face.addColorStop(.55, '#d8860e'); face.addColorStop(.75, '#ffcc33'); face.addColorStop(1, '#a45a00');
+    c.fillStyle = face; c.fillText(T, 0, 0);
+    c.lineWidth = 2.5; c.strokeStyle = 'rgba(255,255,235,.9)'; c.strokeText(T, 0, -2);
+    // 斜めに流れる光
+    const sx = ((now / 3) % 1100) - 550;
+    const sh = c.createLinearGradient(sx - 90, -100, sx + 90, 100);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.5, 'rgba(255,255,255,.75)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = sh; c.fillText(T, 0, 0);
+    c.restore();
+  }
+
+  /** 金縁のメタリック（ゴシック体・立体）文字。報酬の枚数など */
+  goldNum(c: Ctx, s: string, x: number, y: number, size: number, now: number, maxW = LW - 60) {
+    c.save();
+    c.font = `900 ${size}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    const w = c.measureText(s).width; const k = w > maxW ? maxW / w : 1;
+    c.translate(x, y); c.scale(k, 1);
+    for (let i = 8; i > 0; i--) { c.fillStyle = i > 5 ? '#1a1206' : '#5a3a08'; c.fillText(s, i * .4, i * .9); }
+    c.lineJoin = 'round';
+    c.lineWidth = size * .26; c.strokeStyle = '#2a1600'; c.strokeText(s, 0, 0);
+    const rim = c.createLinearGradient(0, -size / 2, 0, size / 2);
+    rim.addColorStop(0, '#fff4b8'); rim.addColorStop(.3, '#ffcc33'); rim.addColorStop(.55, '#9a5a06'); rim.addColorStop(.8, '#ffd860'); rim.addColorStop(1, '#7a4000');
+    c.lineWidth = size * .15; c.strokeStyle = rim; c.strokeText(s, 0, 0);
+    const face = c.createLinearGradient(0, -size / 2, 0, size / 2);
+    face.addColorStop(0, '#ffffff'); face.addColorStop(.3, '#dfe6ee'); face.addColorStop(.48, '#8e9aa8'); face.addColorStop(.52, '#5a6674');
+    face.addColorStop(.75, '#e8eef4'); face.addColorStop(1, '#9aa6b4');
+    c.fillStyle = face; c.fillText(s, 0, 0);
+    const sx = ((now / 4) % 900) - 450;
+    const sh = c.createLinearGradient(sx - 60, 0, sx + 60, 0);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.5, 'rgba(255,255,255,.7)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = sh; c.fillText(s, 0, 0);
+    c.restore();
+  }
+
   metal(c: Ctx, s: string, x: number, y: number, size: number, kind: 'gold' | 'silver' | 'red', now: number) {
     const p = METAL[kind];
     c.save();
