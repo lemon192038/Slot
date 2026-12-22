@@ -475,3 +475,83 @@
 .m-gun .cabinet.jack .screen { box-shadow: inset 0 0 0 3px #ffd060, 0 0 36px #ffb020, 0 0 90px rgba(255,120,0,.75); }
 .m-gun .cabinet.jack[data-jt="3"] .screen, .m-gun .cabinet.jack[data-jt="2"] .screen { animation: jk-frame 1.2s linear infinite; }
 @keyframes jk-frame { 0% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff3a3a, 0 0 90px #ff7a10; } 33% { box-shadow: inset 0 0 0 3px #fff, 0 0 40px #ffd23f, 0 0 90px #ffb020; } 66% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff9a20, 0 0 90px #ff3a00; } 100% { box-shadow: inset 0 0 0 3px #ffd060, 0 0 40px #ff3a3a, 0 0 90px #ff7a10; } }
+/* 獲得枚数の大告知（3D） */
+.m-gun .jp3d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; visibility: hidden; }
+.m-gun .jp3d-title { position: absolute; left: 0; right: 0; top: 26px; z-index: 7; text-align: center; pointer-events: none; opacity: 0; transform: translateY(-8px);
+  font: italic 900 34px/1 "Arial Black", "Hiragino Kaku Gothic StdN", sans-serif; letter-spacing: 2px;
+  background: linear-gradient(180deg, #fffbe8 0%, #ffe08a 38%, #ff9a10 52%, #ffd56a 78%, #fff4c8 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  -webkit-text-stroke: 1px rgba(90,30,0,.9); filter: drop-shadow(0 0 6px rgba(255,170,40,.9)) drop-shadow(0 3px 0 #3a1200); transition: opacity .25s, transform .25s; }
+.m-gun .jp3d-title.on { opacity: 1; transform: none; }
+
+/* ===== 筐体 v3（参考: 緑のクロームメッキ枠・オレンジのLEDロープ・六角スピーカー・赤いクリスタルランプ） ===== */
+.m-gun .cabinet { --chrome-g: linear-gradient(100deg, #0b1606 0%, #2c4a17 10%, #8fd25a 16%, #eaffd6 18.5%, #6aa83a 21%, #1d3410 34%, #335c1a 52%, #a8e874 64%, #f2ffe4 66%, #4f8a28 69%, #1a3010 84%, #0c1707 100%);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255,120,30,.10), transparent 40%),
+    repeating-linear-gradient(60deg, rgba(255,255,255,.025) 0 2px, transparent 2px 14px),
+    repeating-linear-gradient(-60deg, rgba(0,0,0,.18) 0 2px, transparent 2px 14px),
+    linear-gradient(90deg, #121410 0%, #23261f 9%, #191b16 50%, #23261f 91%, #121410 100%); }
+/* 左右の縁を走るオレンジの LED ロープ */
+.m-gun .cabinet::before, .m-gun .cabinet::after { content: ''; position: absolute; top: 60px; bottom: 260px; width: 10px; z-index: 8; pointer-events: none; border-radius: 6px;
+  background: radial-gradient(circle at 50% 50%, #fff3d8 0 2.2px, #ff8a1a 3.2px, #b82a00 4.6px, rgba(60,10,0,.9) 5.2px) 0 0/10px 15px;
+  box-shadow: 0 0 10px #ff6a10, 0 0 26px rgba(255,90,0,.7); animation: rope 1.2s linear infinite; }
+.m-gun .cabinet::before { left: 6px; } .m-gun .cabinet::after { right: 6px; animation-direction: reverse; }
+@keyframes rope { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.55); } }
+.m-gun .cabinet.jack::before, .m-gun .cabinet.jack::after { animation: rope 0.36s linear infinite; box-shadow: 0 0 14px #ffa020, 0 0 40px rgba(255,120,0,.9); }
+
+/* 頭部: 緑クロームのアーチがロゴを包む */
+.m-gun .cab-head { height: 160px; clip-path: none; background: linear-gradient(180deg, #1d2118, #101209); }
+.m-gun .cab-head::before { content: ''; position: absolute; left: 150px; right: 150px; top: 30px; bottom: -18px; border-radius: 60px 60px 0 0; z-index: 0;
+  border: 16px solid transparent; border-bottom: 0;
+  background: linear-gradient(180deg, #0f1209, #0f1209) padding-box, var(--chrome-g) border-box;
+  box-shadow: 0 0 0 2px #050703, inset 0 0 0 2px #050703, 0 10px 30px rgba(0,0,0,.8); }
+.m-gun .cab-head > * { z-index: 1; }
+/* 赤いクリスタルランプ（LED の粒が透明なカバーの中で光る） */
+.m-gun .light-bar { top: 4px; width: 380px; height: 30px; border-radius: 10px 10px 30px 30px; animation: crystal 1.8s ease-in-out infinite;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,0) 40%),
+    radial-gradient(circle, #fff0e0 0 1.6px, #ff3a20 2.6px, rgba(120,0,0,.6) 4px) 0 0/12px 10px,
+    linear-gradient(180deg, #ff5030, #8a0a00);
+  border: 2px solid rgba(255,220,210,.6); box-shadow: 0 0 22px #ff2a10, 0 0 60px rgba(255,40,0,.6), inset 0 -6px 10px rgba(0,0,0,.4); }
+@keyframes crystal { 50% { filter: brightness(1.45) saturate(1.2); } }
+/* ロゴ: 赤橙に光るパネルに、立体のロゴ文字 */
+.m-gun .logo-plate { top: 50px; width: 470px; height: 96px; border-radius: 14px; border: 3px solid #050703;
+  background:
+    repeating-linear-gradient(115deg, rgba(0,0,0,.12) 0 3px, transparent 3px 9px),
+    radial-gradient(ellipse at 50% 55%, #ffb050 0%, #ff5a10 38%, #b81e00 72%, #4a0800 100%);
+  box-shadow: 0 0 0 3px #3a5a1e, inset 0 0 30px rgba(255,200,120,.45), inset 0 0 0 2px rgba(255,220,160,.5), 0 0 40px rgba(255,80,0,.75); }
+.m-gun .cabinet:not([data-lamp="rainbow"]) .logo-plate { background:
+    repeating-linear-gradient(115deg, rgba(0,0,0,.12) 0 3px, transparent 3px 9px),
+    radial-gradient(ellipse at 50% 55%, #ffc070 0%, #ff6a18 36%, #b81e00 72%, #4a0800 100%);
+  box-shadow: 0 0 0 3px #3a5a1e, inset 0 0 30px rgba(255,200,120,.45), inset 0 0 0 2px rgba(255,220,160,.5), 0 0 40px rgba(255,80,0,.75); }
+.m-gun .cabinet:not([data-lamp="off"]) .logo { color: transparent; text-shadow: none; }
+.m-gun .logo { font: italic 900 54px/1 "Arial Black", "Impact", sans-serif; letter-spacing: 1px; color: transparent;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffe2a0 30%, #ff8a20 52%, #d43a00 70%, #ffb060 100%); -webkit-background-clip: text; background-clip: text;
+  -webkit-text-stroke: 2px #3a0a00; text-shadow: none; filter: drop-shadow(0 3px 0 #2a0600) drop-shadow(0 0 10px rgba(255,190,90,.9)); }
+.m-gun .mode-name { color: #ffe6c0; text-shadow: 0 0 6px #ff6a10, 0 1px 0 #000; }
+/* 六角スピーカー（ハニカムの網＋金属の縁） */
+.m-gun .spk { top: 30px; }
+.m-gun .spk i { background:
+    radial-gradient(circle at 50% 50%, #050505 0 2.6px, transparent 3px) 0 0/9px 8px,
+    radial-gradient(circle at 50% 50%, #050505 0 2.6px, transparent 3px) 4.5px 4px/9px 8px,
+    radial-gradient(circle at 35% 30%, #4a4e52, #16181a 70%);
+  box-shadow: inset 0 0 0 4px #8a9096, inset 0 0 0 6px #1a1c1e, inset 0 0 14px rgba(0,0,0,.9); }
+.m-gun .spk i:first-child { width: 78px; height: 88px; }
+
+/* 液晶を囲む緑クロームのベゼル */
+.m-gun .cab-main::before { content: ''; position: absolute; left: 84px; right: 10px; top: -12px; bottom: -14px; border-radius: 30px; z-index: 0;
+  background: var(--chrome-g); box-shadow: 0 0 0 2px #050703, 0 12px 30px rgba(0,0,0,.8), inset 0 0 0 2px rgba(0,0,0,.6); }
+.m-gun .cab-main > * { position: relative; z-index: 1; }
+.m-gun .cab-main > .rifle { position: absolute; z-index: 3; }
+.m-gun .screen { border: 4px solid #050703; }
+
+/* 下部: 緑メタリックの操作台、銀の楕円プレートにオレンジのストップボタン */
+.m-gun .data, .m-gun .panel { background: linear-gradient(180deg, #2a3320, #161b10); border: 2px solid #050703; box-shadow: inset 0 1px 0 rgba(200,255,160,.18), 0 2px 0 rgba(0,0,0,.6); }
+.m-gun .controls { border-radius: 26px; border: 2px solid #050703;
+  background: linear-gradient(180deg, #6f8a4a 0%, #4b6430 18%, #34481f 55%, #22301a 100%);
+  box-shadow: inset 0 3px 0 rgba(230,255,190,.35), inset 0 -6px 12px rgba(0,0,0,.5), 0 6px 16px rgba(0,0,0,.6); }
+.m-gun .stops { padding: 18px 34px; border-radius: 60px;
+  background: linear-gradient(180deg, #f4f6f8 0%, #c6ccd2 22%, #8e969e 50%, #d8dde2 78%, #f0f2f4 100%);
+  box-shadow: 0 0 0 3px #1a1c1e, inset 0 2px 0 #fff, inset 0 -3px 0 rgba(0,0,0,.35), 0 4px 10px rgba(0,0,0,.6); }
+.m-gun .btn-stop { background: radial-gradient(circle at 40% 32%, #7a4030, #3a1206 72%); box-shadow: 0 0 0 5px #2a2c2e, 0 0 0 7px #9aa2aa, inset 0 -6px 10px rgba(0,0,0,.6); }
+.m-gun .btn-stop.lit { background: radial-gradient(circle at 42% 34%, #fff2e0 0%, #ffb070 18%, #ff6a10 48%, #c02a00 78%);
+  box-shadow: 0 0 0 5px #2a2c2e, 0 0 0 7px #c8cfd6, inset 0 -6px 12px rgba(120,20,0,.6), inset 0 4px 8px rgba(255,255,255,.5), 0 0 26px #ff7a10, 0 0 60px rgba(255,90,0,.55); }

@@ -7,6 +7,7 @@ import { CELL_W, CELL_H } from '../symbols.ts';
 import { GunLcd } from './lcd.ts';
 import { playSnipe, SNIPE_FX } from './sniper.ts';
 import { Win3D } from './win3d.ts';
+import { Jackpot3D } from './jackpot3d.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
 import '../styles/gun.css';
@@ -70,6 +71,7 @@ export class MachineScreen {
   private el: HTMLElement;
   private reels!: ReelView;
   private lcd!: GunLcd;
+  private jp3d: Jackpot3D | null = null;
   private ov!: CanvasRenderingContext2D;
   private phase: Phase = 'init';
   private st!: MState;
@@ -123,17 +125,17 @@ export class MachineScreen {
     const tier = n >= 500 ? 3 : n >= 200 ? 2 : n >= 50 ? 1 : 0;
     if (tier >= 1) sound.riser(0.4);
     this.lamp('gold', 900);
-    const dur = this.lcd.jack(n, {
+    const cb = {
       title,
       onLand: () => { sound.hit(); this.vibe([50]); cab.classList.add('jack'); cab.dataset.jt = String(tier); },
-      onTick: k => sound.tick(k),
+      onTick: (k: number) => sound.tick(k),
       onFinal: () => {
         sound.jackpot(tier); this.vibe(tier >= 2 ? [90, 40, 90] : [60]);
         this.lamp('gold', 2400);
         if (tier >= 1) this.reels.setFlash('gold', 1000);
       },
-    });
-    await sleep(dur);
+    };
+    if (!(this.jp3d?.ok && await this.jp3d.play(n, tier, cb))) await sleep(this.lcd.jack(n, cb));
     cab.classList.remove('jack');
   }
   private blinkCab(ms = 600) { const cab = this.$('.cabinet'); cab.classList.remove('blink'); void cab.offsetWidth; cab.classList.add('blink'); setTimeout(() => cab.classList.remove('blink'), ms); }
@@ -216,6 +218,8 @@ export class MachineScreen {
     // WIN の 3D 文字（WebGL）。three.js を先読みしておき、使えない端末は 2D のまま
     this.lcd.win3d = new Win3D(this.$('.screen'), this.$<HTMLCanvasElement>('.lcd'));
     this.lcd.win3d.preload();
+    this.jp3d = new Jackpot3D(this.$('.screen'));
+    void this.jp3d.preload();
     const oc = this.$<HTMLCanvasElement>('.reel-ov');
     const sc = Math.min(2.5, (window.devicePixelRatio || 1) * 1.1);
     oc.width = REELS_W * sc; oc.height = REELS_H * sc;

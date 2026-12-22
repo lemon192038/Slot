@@ -1,0 +1,3 @@
+jp-black.typeface.json is a glyph subset converted from Noto Sans JP Black.
+Noto Sans JP: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name "Source".
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
