@@ -1,4 +1,4 @@
-import type { Win3D } from './win3d.ts';
+import { GLYPHS, G, type Win3D, type GlyphKind } from './win3d.ts';
 // IRON SIGHT 液晶（オリジナル演出）。960x540 の論理解像度で描画する。
 import type { Mode, SpKind, LcdMode } from '@core/gun.ts';
 
@@ -488,7 +488,7 @@ export class GunLcd {
         }
         const sc = e < 140 ? 2.6 - e / 140 * 1.7 : e < 260 ? 0.9 + (e - 140) / 120 * 0.1 : 1;
         c.save(); c.translate(480, 262); c.scale(sc, sc); c.transform(1, 0, -0.18, 1, 0, 0);
-        if (isG) { c.font = 'italic 900 120px "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 12; c.strokeStyle = '#002a4a'; c.strokeText(`+${n}G`, 0, 0); c.fillStyle = '#7ff0ff'; c.shadowColor = col; c.shadowBlur = 24; c.fillText(`+${n}G`, 0, 0); }
+        if (isG) this.metal(c, `+${n}G`, 0, 0, 120, 'silver', now);
         else this.metal(c, `+${n}${f.unit}`, 0, 0, big ? 130 : 110, big ? 'gold' : 'silver', now);
         c.restore();
         break;
@@ -688,7 +688,9 @@ export class GunLcd {
   }
 
   /** 金縁のメタリック（ゴシック体・立体）文字。報酬の枚数など */
-  goldNum(c: Ctx, s: string, x: number, y: number, size: number, now: number, maxW = LW - 60, align: CanvasTextAlign = 'center') {
+  goldNum(c: Ctx, s: string, x: number, y: number, size: number, now: number, maxW = LW - 60, align: CanvasTextAlign = 'center', raw = false) {
+    if (!raw && this.mixed(c, s, x, y, size * 1.1, 'chrome', `900 ${size}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`,
+      align === 'left' ? 'left' : align === 'right' ? 'right' : 'center', (seg, px) => this.goldNum(c, seg, px, 0, size, now, 1e9, 'left', true), now, maxW)) return;
     c.save();
     c.font = `900 ${size}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
     c.textAlign = align; c.textBaseline = 'middle';
@@ -711,11 +713,49 @@ export class GunLcd {
     c.restore();
   }
 
+  /**
+   * 数字を 3D グリフ、それ以外を plain で描く（数字が無い／アトラス未準備なら false）。
+   * font は plain 部分の幅を測るためのフォント
+   */
+  private mixed(c: Ctx, s: string, x: number, y: number, size: number, kind: GlyphKind, font: string, align: 'center' | 'left' | 'right',
+    plain: (seg: string, px: number) => void, now: number, maxW = LW - 40): boolean {
+    const map = GLYPHS[kind];
+    if (!map || !/[0-9]/.test(s)) return false;
+    const runs = s.split(/([0-9+\-,.]+)/).filter(r => r).map(r => ({ r, g: /[0-9]/.test(r) }));
+    c.save(); c.font = font;
+    const ws = runs.map(({ r, g }) => g ? [...r].reduce((a, ch) => a + map.get(ch)!.adv * size, 0) : c.measureText(r).width);
+    c.restore();
+    const total = ws.reduce((a, b) => a + b, 0);
+    const k = total > maxW ? maxW / total : 1;
+    c.save(); c.translate(x, y); c.scale(k, k);
+    let px = align === 'center' ? -total / 2 : align === 'right' ? -total : 0;
+    const sweep = ((now / 2) % (total + size * 4)) - size * 2 - total / 2;
+    runs.forEach(({ r, g }, i) => {
+      if (!g) { plain(r, px); px += ws[i]; return; }
+      for (const ch of r) {
+        const gl = map.get(ch)!, u = size / G.S, iw = gl.img.width / G.RES * u, ih = gl.img.height / G.RES * u;
+        const left = px - G.PAD * G.S * u, top = -(G.TOP - G.MID) * G.S * u;
+        c.drawImage(gl.img, left, top, iw, ih);
+        // 光の帯が通過するときだけ加算で重ねて金属の照り返しにする
+        const a = Math.max(0, 1 - Math.abs(px + gl.adv * size / 2 - sweep) / size) * 0.55;
+        if (a > 0.02) { c.save(); c.globalCompositeOperation = 'lighter'; c.globalAlpha *= a; c.drawImage(gl.img, left, top, iw, ih); c.restore(); }
+        px += gl.adv * size;
+      }
+    });
+    c.restore();
+    return true;
+  }
+
   metal(c: Ctx, s: string, x: number, y: number, size: number, kind: 'gold' | 'silver' | 'red', now: number) {
+    const font = `italic 900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`;
+    if (this.mixed(c, s, x, y, size * 1.05, kind, font, 'center', (seg, px) => this.metalRaw(c, seg, px, 0, size, kind, now, 'left'), now)) return;
+    this.metalRaw(c, s, x, y, size, kind, now, 'center');
+  }
+  private metalRaw(c: Ctx, s: string, x: number, y: number, size: number, kind: 'gold' | 'silver' | 'red', now: number, align: CanvasTextAlign) {
     const p = METAL[kind];
     c.save();
     c.font = `italic 900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`;
-    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.textAlign = align; c.textBaseline = 'middle'; c.lineJoin = 'round';
     // 押し出し（立体の厚み）
     c.fillStyle = kind === 'silver' ? '#1a2230' : '#4a1400';
     for (let d = 8; d > 0; d -= 2) c.fillText(s, x + d * 0.5, y + d);
@@ -734,12 +774,13 @@ export class GunLcd {
     c.restore();
   }
   /** ネオン管風の文字 */
-  neonText(c: Ctx, s: string, x: number, y: number, size: number, color: string, now: number, maxW = LW - 80) {
+  neonText(c: Ctx, s: string, x: number, y: number, size: number, color: string, now: number, maxW = LW - 80, align: CanvasTextAlign = 'center') {
+    if (align === 'center' && this.mixed(c, s, x, y, size * 1.05, 'gold', `italic 900 ${size}px "Arial Black", sans-serif`, 'center', (seg, px) => this.neonText(c, seg, px, 0, size, color, now, 1e9, 'left'), now, maxW)) return;
     c.save();
     c.font = `italic 900 ${size}px "Arial Black", sans-serif`;
     const w = c.measureText(s).width;
     if (w > maxW) { size = Math.floor(size * maxW / w); c.font = `italic 900 ${size}px "Arial Black", sans-serif`; }
-    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.textAlign = align; c.textBaseline = 'middle';
     c.shadowColor = color; c.shadowBlur = 18 + 6 * Math.sin(now / 160);
     c.lineWidth = Math.max(3, size / 14); c.strokeStyle = color; c.strokeText(s, x, y);
     c.shadowBlur = 0; c.lineWidth = Math.max(1, size / 40); c.strokeStyle = '#fff'; c.strokeText(s, x, y);
@@ -756,12 +797,17 @@ export class GunLcd {
     this.metal(c, String(n), x, y + 2, 64, 'silver', now);
   }
   // ---- 部品 ----
-  private label(c: Ctx, s: string, x: number, y: number, size: number, color: string) {
+  private label(c: Ctx, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'center') {
+    if (align === 'center' && /[0-9]/.test(s)) {
+      const font = `900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`;
+      const kind: GlyphKind = /^#ff[a-e]|^#ffd|^#ffe/i.test(color) && !/^#fff/i.test(color) ? 'gold' : 'silver';
+      if (this.mixed(c, s, x, y, size * 1.12, kind, font, 'center', (seg, px) => this.label(c, seg, px, 0, size, color, 'left'), performance.now())) return;
+    }
     c.save();
     c.font = `900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`;
     const w = c.measureText(s).width;
-    if (w > LW - 60) { size = Math.floor(size * (LW - 60) / w); c.font = `900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`; }
-    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (align === 'center' && w > LW - 60) { size = Math.floor(size * (LW - 60) / w); c.font = `900 ${size}px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif`; }
+    c.textAlign = align; c.textBaseline = 'middle';
     c.lineJoin = 'round'; c.lineWidth = Math.max(4, size / 8); c.strokeStyle = 'rgba(0,0,0,0.85)';
     c.strokeText(s, x, y);
     c.fillStyle = color; c.fillText(s, x, y);

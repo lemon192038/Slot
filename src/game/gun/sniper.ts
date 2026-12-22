@@ -3,6 +3,7 @@
 // → 「撃て!」→ 画面スライドで引き金 → 3カメ（一人称・三人称・正面）で発射 → 回転しながら空気を裂いて飛ぶ弾
 // → 報酬の文字を弾が貫通して終わり
 import { sound } from '../audio.ts';
+import { glyphHTML } from './win3d.ts';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -270,7 +271,8 @@ export async function playSnipe(cab: HTMLElement, o: SnipeOpts) {
   const cv = $<HTMLCanvasElement>('.sn-cv');
   fx.className = 'snipe-fx';
   fx.dataset.c = o.gold ? 'gold' : 'cyan';
-  $('.rw-top').textContent = o.reward; $('.rw-bot').textContent = o.reward; $('.rw-sub').textContent = o.sub ?? 'WIN';
+  const rw = glyphHTML(o.reward, 'chrome');   // 数字は 3D グリフ
+  $('.rw-top').innerHTML = rw; $('.rw-bot').innerHTML = rw; $('.rw-sub').textContent = o.sub ?? 'WIN';
   void fx.offsetWidth;
 
   // 1) 台ごと暗転・無音

@@ -460,3 +460,4 @@
 .m-gun .snipe-fx.white .sn-black, .m-gun .snipe-fx.white .sn-fly { opacity: 0; transition: opacity .3s .1s; }
 /* WIN の 3D 文字（WebGL）: 液晶キャンバスに重ねる */
 .m-gun .win3d { position: absolute; pointer-events: none; opacity: 0; z-index: 1; }
+.m-gun .fly-reward img.g3d { display: inline-block; }

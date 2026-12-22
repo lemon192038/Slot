@@ -78,6 +78,7 @@ export class Win3D {
 
   /** 先読み（台に座ったとき）。失敗しても 2D 表示で続行 */
   preload() {
+    void loadGlyphs();
     if (!enginePromise) enginePromise = loadEngine(this.canvas);
     void enginePromise.then(E => { this.ready = !!E; });
   }
@@ -136,4 +137,88 @@ export class Win3D {
     };
     this.raf = requestAnimationFrame(step);
   }
+}
+
+// ---- 3D 数字（グリフアトラス） ----
+// 数字・記号を three.js で一度だけ立体レンダリングして画像にし、液晶の 2D 描画から貼り付ける（毎フレームの WebGL は不要）
+export type GlyphKind = 'gold' | 'silver' | 'red' | 'chrome';
+export interface Glyph { img: HTMLCanvasElement; adv: number; url?: string }
+export const GLYPHS: Partial<Record<GlyphKind, Map<string, Glyph>>> = {};
+export const GLYPH_CHARS = '0123456789+-,.';
+/** フレーム（フォントサイズ比）: 左右余白 / ベースラインから上端 / 下端 / 数字の中心 */
+export const G = { S: 120, RES: 2, PAD: 0.28, TOP: 1.2, BOT: 0.4, MID: 0.36 };
+
+let glyphPromise: Promise<boolean> | null = null;
+export function loadGlyphs(): Promise<boolean> {
+  if (!glyphPromise) glyphPromise = buildGlyphs().catch(e => { console.warn('3D 数字 無効', e); return false; });
+  return glyphPromise;
+}
+
+async function buildGlyphs(): Promise<boolean> {
+  const T = await import('three');
+  const [{ FontLoader }, { TextGeometry }, { RoomEnvironment }] = await Promise.all([
+    import('three/examples/jsm/loaders/FontLoader.js'),
+    import('three/examples/jsm/geometries/TextGeometry.js'),
+    import('three/examples/jsm/environments/RoomEnvironment.js'),
+  ]);
+  const font = await new Promise<import('three/examples/jsm/loaders/FontLoader.js').Font>((res, rej) => new FontLoader().load(fontUrl, res, undefined, rej));
+  const cv = document.createElement('canvas');
+  const r = new T.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1);
+  r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.2; r.outputColorSpace = T.SRGBColorSpace;
+  r.setClearColor(0x000000, 0);
+  const scene = new T.Scene();
+  const pm = new T.PMREMGenerator(r);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture;
+  scene.add(new T.AmbientLight(0xffffff, 0.3));
+  const d1 = new T.DirectionalLight(0xfff2d8, 2.6); d1.position.set(-2, 3, 4); scene.add(d1);
+  const d2 = new T.DirectionalLight(0xffb060, 1.6); d2.position.set(3, -2, 1); scene.add(d2);
+  const M = (color: number, rough: number, metal = 1) => new T.MeshStandardMaterial({ color, metalness: metal, roughness: rough, envMapIntensity: 1.6 });
+  const kinds: Record<GlyphKind, [import('three').Material, import('three').Material]> = {
+    gold: [M(0xffc94a, 0.18), M(0xb06a16, 0.3)],
+    silver: [M(0xf2f6fa, 0.1), M(0x4a5a72, 0.28)],
+    red: [M(0xff4a2a, 0.22, 0.9), M(0x8a1600, 0.3)],
+    chrome: [M(0xeef3f8, 0.1), M(0xd49a2a, 0.25)],
+  };
+  const { S, RES, PAD, TOP, BOT, MID } = G;
+  for (const k of Object.keys(kinds) as GlyphKind[]) {
+    const map = new Map<string, Glyph>();
+    for (const ch of GLYPH_CHARS) {
+      const geo = new TextGeometry(ch, { font, size: S * 0.78, depth: S * 0.26, curveSegments: 8, bevelEnabled: true, bevelThickness: S * 0.05, bevelSize: S * 0.035, bevelSegments: 4 });
+      geo.computeBoundingBox();
+      const b = geo.boundingBox!;
+      const w = Math.max(S * 0.2, b.max.x - b.min.x);
+      geo.translate(-b.min.x - w / 2, -MID * S, -(b.max.z + b.min.z) / 2);
+      const mesh = new T.Mesh(geo, kinds[k]);
+      const grp = new T.Group(); grp.add(mesh); grp.position.set(w / 2, MID * S, 0); grp.rotation.set(-0.3, -0.36, 0);
+      scene.add(grp);
+      const fw = w + 2 * PAD * S, fh = (TOP + BOT) * S;
+      r.setSize(Math.ceil(fw * RES), Math.ceil(fh * RES), false);
+      const cam = new T.OrthographicCamera(-PAD * S, w + PAD * S, TOP * S, -BOT * S, -1000, 1000);
+      r.render(scene, cam);
+      const img = document.createElement('canvas'); img.width = cv.width; img.height = cv.height;
+      img.getContext('2d')!.drawImage(cv, 0, 0);
+      map.set(ch, { img, adv: (w + S * 0.05) / S });
+      scene.remove(grp); geo.dispose();
+    }
+    GLYPHS[k] = map;
+  }
+  r.dispose(); r.forceContextLoss();
+  return true;
+}
+
+/** DOM 用: 3D 数字を <img> に置き換えた HTML（数字以外はそのまま）。フォントサイズに追従する */
+export function glyphHTML(s: string, kind: GlyphKind): string {
+  const map = GLYPHS[kind];
+  const esc = (t: string) => t.replace(/[&<>"]/g, m => `&#${m.charCodeAt(0)};`);
+  if (!map) return esc(s);
+  return s.split(/([0-9+\-,.]+)/).map(seg => {
+    if (!/[0-9]/.test(seg)) return esc(seg);
+    return [...seg].map(ch => {
+      const g = map.get(ch)!;
+      g.url ??= g.img.toDataURL();
+      const wEm = g.img.width / G.RES / G.S;
+      return `<img class="g3d" src="${g.url}" alt="${ch}" style="height:${G.TOP + G.BOT}em;width:${wEm}em;vertical-align:${-G.BOT}em;margin:0 ${g.adv - wEm + G.PAD}em 0 ${-G.PAD}em">`;
+    }).join('');
+  }).join('');
 }
