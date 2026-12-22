@@ -531,10 +531,12 @@ export class MachineScreen {
       if (show) { this.lcd.neon('CHANCE', '#ffffff', 1400, pre === '100' ? '上乗せ確定!' : pre === 'CHANCE' ? 'レア役以上!' : ''); sound.stepup(3); this.vibe(120); }
       const add = d.acts.find(a => a.t === 'ADD') as { n: number; kind?: string } | undefined;
       if (add?.kind === 'BREAK') { this.lcd.cutin('BULLET BREAK', '#ffb020', '200枚以上の上乗せ!!'); sound.cutin(); }
-      const res = d.acts.find(a => a.t === 'SC_RESULT' || a.t === 'PB_RESULT') as { win: boolean; skill?: boolean } | undefined;
+      const res = d.acts.find(a => a.t === 'SC_RESULT' || a.t === 'PB_RESULT') as { win: boolean; skill?: boolean; need?: number } | undefined;
       if (res?.skill) {
-        // ターゲットチャンスのジャッジ: 勝敗は目押しだけで決まる（先告知なし）
-        this.lcd.neon('サークルに止めろ!', '#3ad8ff', 2200, `サークル${d.circles?.cells.length ?? 1}個  止めた数で報酬UP!`);
+        // ターゲットチャンス・ファントムバトルのジャッジ: 勝敗は目押しだけで決まる（先告知なし）
+        const nc = d.circles?.cells.length ?? 1;
+        this.lcd.neon('サークルに止めろ!', d.mode === 'PB' ? '#d070ff' : '#3ad8ff', 2200,
+          d.mode === 'PB' ? `サークル${nc}個  ${res.need ?? 3}発以上 or 赤サークルの7で勝利!` : `サークル${nc}個  止めた数で報酬UP!`);
         this.lamp('cyan', 1600); sound.cutin();
         this.judge = { gold: false };
       } else if (res) {
@@ -715,7 +717,7 @@ export class MachineScreen {
         case 'LAC_START': this.lamp('gold', 1500); L.cutin('LAST CHANCE', '#ffd23f', 'レア役で継続CHANCE!?'); sound.cutin(); await sleep(1500); break;
         case 'SP_START': L.burst('#9a4aff'); this.lamp('purple', 2800); this.blinkCab(); L.title(SP_NAMES[e.kind], '上乗せ特化ゾーン突入!!', e.kind === 'BE' ? 'rainbow' : '#7a4aff', 2800); sound.fanfare('uat'); await sleep(2600); break;
         case 'SP_END': await this.jackpot(e.got, `${SP_NAMES[e.kind]} RESULT`); break;
-        case 'PB_START': L.flare('#d070ff'); this.lamp('purple', 1800); L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? 'ULTIMA! 勝率大幅アップ' : '上位ATをかけた5G  勝利期待度 約50%'); sound.cutin(); await sleep(1500);
+        case 'PB_START': L.flare('#d070ff'); this.lamp('purple', 1800); L.cutin('PHANTOM BATTLE', '#d070ff', e.ultima ? '覚醒! 2発止めれば勝利' : '上位ATをかけた5G  目押しで決着!'); sound.cutin(); await sleep(1500);
           L.say('ファントム', 'その銃で、俺を撃てるか？', 2400, true); await sleep(1300); L.say(RAY, line('PB'), 2400); await sleep(600); break;
         case 'PB_END':
           if (e.win) {
@@ -992,8 +994,8 @@ const TEMPLATE = (label: string) => `
     <p><b>通常時</b>: 液晶ゲーム数モード（通常A〜D・天国）のチャンスゾーン到達でCZ。強チェリー、弾丸カウンター（斜めベル7個）でもCZ抽選。レア役で「ガンチャージ」（液晶G数加算）。</p>
     <p><b>CZ スクワッドバトル</b>(前半10G＋ジャッジ4G, 約55%)。前半は毎ゲームサークルが出現。サークル内にバレットで弾痕＋1（1個あたり期待度約10%）、7・BAR停止か弾痕10個で「LAST SHOT」（勝利確定・前半＋5G、ターゲットチャンスのストック抽選）。リプレイ時は中リール上段にボーナス図柄が止まるため、そこにサークルが出れば確定。失敗時の一部で「荒野の一騎討ち」(40G後AT)。</p>
     <p><b>AT IRON RUSH</b>: 差枚数管理型・純増約3.6枚/G・初期150枚+α。レア役と20G毎のゲーム数で「ターゲットチャンス」(5G)。<b>ターゲットチャンス中はATの効果なし</b>（小役・レア役・上乗せ・払い出しなし、差枚も減らない）で、<b>結果はすべて目押しで決まります</b>（抽選なし）。サークルへの引き込みはなく、押した位置で止まるビタ押し。1〜4G目は中リール中段にサークル1個、バレットを止めるとサークル+1。最終Gは「サークルに止めろ!」→ 1＋獲得数（最大4個: 中中段→右中段→中上段→右上段）のサークルが出現。1発でも止めれば勝利で、バレット1発につき10枚＋赤サークル（右上段・4個時）に7なら60枚。2発以上で「撃破」（3撃破で上位CZ権利）。命中すると台ごと暗転→銃口にエネルギー→「撃て!」で画面をスライド（T・PUSH・SPACEでも可、8秒で自動）→3カメで発射→弾がWINを撃ち抜いて報酬。差枚消化後は「ラストチャンス」(5G)、ストック・セット継続・裏継続を抽選。</p>
-    <p><b>上位CZ ファントムバトル</b>(約50%): 勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
-    <p>裏ボタン（ターゲットチャンスは目押しのみで決まるため、ジャッジの先告知はファントムバトルのみ）: ①ファントムバトルの最終Gでレバーオン後にPUSH（P）を押すと勝利時50%、ライフルのトリガー（T）を引くと勝利時80%で台左のバレットランプが光ります（1ゲーム1回）。②ターゲットチャンス突入画面でPUSHを押すと「一発告知」モードに切替。③AT中にPUSHでメニューを開き、トリガーを引くとスコープカスタムを切替: カスタムなし → ランプモード（当選をランプでひっそり告知）→ SHOOTINGモード（レア役や当選時にスコープ演出、トリガーを引いて「TARGET CHANCE」が出れば当選濃厚）。④通常時の司令塔・前線基地ステージでは、第2停止までにPUSHでランプが光ればCZ当選濃厚。一度使った裏設定は⚙カスタムでも変更できます。告知は見た目だけで抽選結果は変わりません。</p>
+    <p><b>上位CZ ファントムバトル</b>(目押しのみで決着・5G): ターゲットチャンスと同じくATの効果なし（役はハズレ固定・払い出しなし）。1〜4G目は中リール中段のサークルにバレットを止めるとサークル+1、最終Gは最初から2個＋獲得数（最大4個）のサークルが出て、<b>3発以上</b>止めるか赤サークルに7を止めれば勝利（覚醒中は2発）。勝利で「ハイパーナイトレイド」or 最強特化「ブレイドエンド」→ 上位AT <b>IRON RUSH ∞</b>(純増約7.2枚/G)。差枚消化後は再びファントムバトルへ。</p>
+    <p>裏ボタン: ①（ターゲットチャンス・ファントムバトルは目押しのみで決まるため、ジャッジの先告知はありません）②ターゲットチャンス突入画面でPUSHを押すと「一発告知」モードに切替。③AT中にPUSHでメニューを開き、トリガーを引くとスコープカスタムを切替: カスタムなし → ランプモード（当選をランプでひっそり告知）→ SHOOTINGモード（レア役や当選時にスコープ演出、トリガーを引いて「TARGET CHANCE」が出れば当選濃厚）。④通常時の司令塔・前線基地ステージでは、第2停止までにPUSHでランプが光ればCZ当選濃厚。一度使った裏設定は⚙カスタムでも変更できます。告知は見た目だけで抽選結果は変わりません。</p>
     <p>特殊モード（内部・非表示）: ブレード＝液晶天井が最大500G / チャーム＝CZ当選の一部がAT直撃 / スナイプ＝AT中は常にターゲットチャンス高確 / リーパー＝AT中1戦目が強敵（撃破で上位CZ権利）。どれかに滞在していれば機械割100%超。CZ失敗時やAT終了時に台左の「ITEM」に示唆アイテムが出ます（ビームブレード・VRゴーグル・ロングライフル・黒いハンドガン・バギー＝いずれか）。色は 青＜緑（約50%）＜赤（濃厚）。最後のアイテムは⚙カスタム画面でも確認できます。通常時のリプレイ強フラッシュはリーパー濃厚。引き戻し区間ではスナイプ・リーパーを引き継ぎます。</p>
     <p>天井: AT間1200G / CZ間499G（液晶800G）/ リセット・初回上位CZ失敗後256G。AT終了後50Gは引き戻し区間。</p>
     <p class="close">タップで閉じる</p>

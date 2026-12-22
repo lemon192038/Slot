@@ -56,6 +56,8 @@ export const SC_SEVEN_COIN = 60;
 export const SC_TOL = 0;
 /** サークル4個のときの赤サークル（右リール上段）: 7を止めれば大量上乗せ */
 export const SC_SEVEN_CELL = 4;
+/** ファントムバトルのジャッジで勝利に必要な命中数（覚醒中は1発少なくてよい） */
+export const PB_NEED = 3;
 export const LAC_GAMES = 5;
 export const PB_GAMES = 5;
 export const PULLBACK_GAMES = 50;
@@ -93,7 +95,7 @@ export interface MState {
   scLeft: number; scPts: number; scFromLac: boolean; scCircles: number;
   lacLeft: number;
   spKind: SpKind; spLeft: number; spAfter: 'AT' | 'UAT' | 'UATNEW'; spGot: number;
-  pbLeft: number; pbPts: number; ultima: boolean;
+  pbLeft: number; pbPts: number; pbCircles: number; ultima: boolean;
   uatCount: number; setStock: number; ura: boolean; sets: number;
   pullback: number; keepWins: number;
   ggo: Special | null; ggoInit: boolean; ggoBoss: boolean; ggoPb: boolean; scBoss: boolean; item: { kind: ItemKind; color: ItemColor } | null;
@@ -108,7 +110,7 @@ export const initialState = (): MState => ({
   shortCeil: true, pbFailed: false, chgLeft: 0, czLeft: 0, czPts: 0, czEnd: false, czWin: false, czHoles: 0, scStock: 0, epLeft: 0,
   remain: 0, atG: 0, scAt: 0, scFirst: true, atHigh: 0, wins: 0, setWins: 0, pbRight: false,
   scLeft: 0, scPts: 0, scFromLac: false, scCircles: 0, lacLeft: 0, spKind: 'NB', spLeft: 0, spAfter: 'AT', spGot: 0,
-  pbLeft: 0, pbPts: 0, ultima: false, uatCount: 0, setStock: 0, ura: false, sets: 0,
+  pbLeft: 0, pbPts: 0, pbCircles: 0, ultima: false, uatCount: 0, setStock: 0, ura: false, sets: 0,
   pullback: 0, keepWins: 0, ggo: null, ggoInit: false, ggoBoss: false, ggoPb: false, scBoss: false, item: null, chainGot: 0, chainNet: 0, replay: false, lastAdd: 0,
 });
 
@@ -161,7 +163,7 @@ export type Act =
   | { t: 'CZ_RESULT'; win: boolean; rev: boolean } | { t: 'THE_END' } | { t: 'EP' }
   | { t: 'SC'; why: string } | { t: 'SC_RESULT'; win: boolean; reward: 'COIN' | SpKind; n: number; u?: number; b?: number; rs?: SpKind; skill?: boolean }
   | { t: 'ADD'; n: number; kind?: 'BREAK' | 'BIG'; per?: number; sv?: number } | { t: 'AT_HIGH' } | { t: 'SP'; kind: SpKind }
-  | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
+  | { t: 'PB_RESULT'; win: boolean; kind: SpKind; u?: number; b?: number; skill?: boolean; need?: number } | { t: 'FREEZE' } | { t: 'PULLBACK' }
   | { t: 'CONT'; why: string } | { t: 'STOCK' } | { t: 'URA' } | { t: 'SC_CIRCLE'; n: number } | { t: 'GGO'; mode: Special | null } | { t: 'RP_FLASH' };
 
 export interface Decision {
@@ -288,7 +290,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   const inChain = CHAIN_MODES.includes(mode);
   let role = drawRole(inChain ? TABLES.AT : NORMAL_TABLE, rng());
   // ターゲットチャンス中は AT の効果なし（小役・レア役・上乗せ・払い出しなし）。役はハズレ固定で、結果はすべて目押しで決まる
-  if (mode === 'SC') role = 'NONE';
+  if (mode === 'SC' || mode === 'PB') role = 'NONE';
   // 特化ゾーン・上位AT中のレアベル（約1/46）: 色目押しナビ。中・右リール中段に指定図柄を目押しで止めると大量上乗せ
   const cnaviZone = (mode === 'SP' && ['NB', 'UNB', 'WP'].includes(st.spKind)) || mode === 'UAT';
   const cnavi = cnaviZone && rng() < (mode === 'UAT' ? 1 / 160 : 1 / 46) ? pick(rng, [['W7', 50], ['G7', 30], ['BA', 20]]) : null;
@@ -394,18 +396,16 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
       acts.push({ t: 'SC_RESULT', win: false, reward: 'COIN', n: 0, skill: true });
     }
   } else if (mode === 'PB') {
-    if (rng() < 0.45) {
-      const n = 1 + Math.floor(rng() * 6);
-      circles = makeCircles(rng, role, true, n, rng() < 0.3 ? 1 : 0, rng() < 0.015 ? 1 : 0);
-    }
-    if (st.pbLeft <= 1) {
-      const pts0 = st.pbPts + PTS[role];
-      const u = strong ? 0 : rng();
-      {
-        const b = GSET.pbBase[si] + (st.ultima ? 0.3 : 0);
-        const kind: SpKind = (st.ultima && rng() < 0.08) || rng() < GSET.blade[si] ? 'BE' : 'UNB';
-        acts.push({ t: 'PB_RESULT', win: u < Math.min(0.95, b + pts0 * BTL_RATE), kind, u, b });
-      }
+    // ファントムバトルもターゲットチャンスと同じく目押しのみで決着（ATの効果なし）
+    if (st.pbLeft > 1) {
+      circles = { ...makeCircles(rng, role, true, 1, 1, 0), tol: SC_TOL };
+    } else {
+      const n = Math.max(2, Math.min(SC_MAX_CIRCLES, 2 + st.pbCircles));   // ファントムバトルは最初から2個
+      const c0 = makeCircles(rng, role, true, n, n, 0, n >= 4);
+      const sev = n >= SC_MAX_CIRCLES ? [SC_SEVEN_CELL] : [];
+      circles = { ...c0, hits: c0.cells.filter(c => !sev.includes(c)), sevens: sev, tol: SC_TOL, g7: true };
+      const kind: SpKind = (st.ultima && rng() < 0.08) || rng() < GSET.blade[si] ? 'BE' : 'UNB';
+      acts.push({ t: 'PB_RESULT', win: false, kind, skill: true, need: st.ultima ? PB_NEED - 1 : PB_NEED });
     }
   } else if (mode === 'LAC') {
     if (strong || (weak && rng() < 0.6) || (st.lacLeft <= 1 && rng() < 0.12)) acts.push({ t: 'SC', why: 'ラストチャンス' });
@@ -435,8 +435,8 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
   } else if (mode === 'UAT') {
     if (cnavi) { circles = colorNavi(cnavi); acts.push({ t: 'ADD', n: 100, sv: 25 }); }
     else if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
-    else if (strong && rng() < 0.8) acts.push({ t: 'ADD', n: pick(rng, [[100, 40], [200, 35], [300, 17], [500, 8]]) });
-    else if (weak && rng() < 0.5) acts.push({ t: 'ADD', n: pick(rng, [[100, 65], [150, 22], [200, 13]]) });
+    else if (strong && rng() < 0.7) acts.push({ t: 'ADD', n: pick(rng, [[100, 40], [200, 35], [300, 17], [500, 8]]) });
+    else if (weak && rng() < 0.38) acts.push({ t: 'ADD', n: pick(rng, [[100, 65], [150, 22], [200, 13]]) });
     else if (isBell(role) && rng() < 1 / 250) acts.push({ t: 'ADD', n: 100 });
   }
 
@@ -541,10 +541,10 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     if (s.scBoss) { s.ggoBoss = true; events.push({ t: 'BOSS' }); }
   };
   const startSP = (kind: SpKind, after: MState['spAfter']) => { s.mode = 'SP'; s.spKind = kind; s.spLeft = SP_GAMES[kind]; s.spAfter = after; s.spGot = 0; events.push({ t: 'SP_START', kind }); };
-  const startPB = () => { s.mode = 'PB'; s.pbLeft = PB_GAMES; s.pbPts = 0; s.pbRight = false; events.push({ t: 'PB_START', ultima: s.ultima }); };
+  const startPB = () => { s.mode = 'PB'; s.pbLeft = PB_GAMES; s.pbPts = 0; s.pbCircles = 0; s.pbRight = false; events.push({ t: 'PB_START', ultima: s.ultima }); };
   const startUAT = (kind: SpKind) => {
     s.uatCount++;
-    if (kind === 'BE') s.ultima = true; else s.ultima = rng() < 0.5;
+    if (kind === 'BE') s.ultima = true; else s.ultima = rng() < 0.25;   // 目押しのファントムバトルに合わせて覚醒率を調整
     s.remain = Math.max(0, s.remain) + UAT_BASE + pick(rng, [[0, 50], [100, 30], [200, 15], [500, 5]]);
     events.push({ t: 'UAT_START', remain: s.remain, ultima: s.ultima });
     s.mode = 'UAT';
@@ -708,9 +708,15 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
     }
     case 'PB': {
       s.pbLeft--;
-      s.pbPts += PTS[d.role] + circ.hits.length * 12 + circ.sevens.length * 200;
       const r0 = has('PB_RESULT');
-      const r = r0 && { ...r0, win: r0.u === undefined ? r0.win : r0.win || r0.u < Math.min(0.95, (r0.b ?? 0) + s.pbPts * BTL_RATE) };
+      const landed = circ.hits.length + circ.sevens.length;
+      if (!r0 && s.pbLeft > 0 && landed > 0 && s.pbCircles < SC_MAX_CIRCLES - 1 && d.circles?.tol === SC_TOL) {
+        s.pbCircles = Math.min(SC_MAX_CIRCLES - 1, s.pbCircles + landed); events.push({ t: 'SC_CIRCLES', n: 1 + s.pbCircles });
+      }
+      s.pbPts += PTS[d.role] + circ.hits.length * 12 + circ.sevens.length * 200;
+      const r = r0 && (r0.skill
+        ? { ...r0, win: landed >= (r0.need ?? PB_NEED) || circ.sevens.length > 0 }
+        : { ...r0, win: r0.u === undefined ? r0.win : r0.win || r0.u < Math.min(0.95, (r0.b ?? 0) + s.pbPts * BTL_RATE) });
       if (s.pbLeft <= 0 && r) {
         events.push({ t: 'PB_END', win: r.win, kind: r.kind });
         if (r.win) startSP(r.kind, 'UATNEW');

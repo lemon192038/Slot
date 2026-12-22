@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, SC_COIN_PER, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
+  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, SC_COIN_PER, PB_NEED, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   THE_END_HOLES, BLADE_CEIL, drawGoal, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
 import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
@@ -387,6 +387,35 @@ describe('IRON SIGHT 目押し・ナビ', () => {
     expect(won.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true, reward: 'COIN', n: (real.hits.length + real.sevens.length) * SC_COIN_PER });
     const lost = applyStops(st, j, miss, zero);
     expect(lost.events.find(e => e.t === 'SC_END')).toMatchObject({ win: false });
+  });
+  it('ファントムバトル: ATの効果なし、サークル獲得とジャッジは目押しのみ（命中PB_NEED発以上で勝利）', () => {
+    const L = IRON_REELS.len;
+    const pos: number[][] = [];
+    for (let a = 0; a < L; a++) for (let b = 0; b < L; b++) for (let c = 0; c < L; c++) if (!evaluate([a, b, c], IRON_REELS).wins.length) pos.push([a, b, c]);
+    for (let i = 0; i < 300; i++) {
+      const d = lever(base({ mode: 'PB', pbLeft: 2 + (i % 4), pbCircles: i % 4, remain: 0 }), 1, Math.random);
+      expect(d.role).toBe('NONE');
+      expect(d.circles?.cells).toEqual([3]);
+      expect(d.acts.some(a => a.t === 'ADD' || a.t === 'PB_RESULT')).toBe(false);
+    }
+    const hit = pos.find(p => { const r = circleResult(p, [3], IRON_REELS); return r.hits.length && !r.sevens.length; })!;
+    let st = base({ mode: 'PB', pbLeft: 5, pbCircles: 0, remain: 0 });
+    const s1 = applyStops(st, lever(st, 1, Math.random), hit, zero);
+    expect(s1.state.pbCircles).toBe(1);
+    expect(s1.pay).toBe(0);
+    // ジャッジ: 2+獲得数のサークル。命中数で勝敗が決まる
+    st = { ...s1.state, pbLeft: 1, pbCircles: 2, ultima: false };
+    const j = lever(st, 1, Math.random);
+    expect(j.circles?.cells.length).toBe(4);
+    const r0 = j.acts.find(a => a.t === 'PB_RESULT') as { win: boolean; skill?: boolean; need?: number };
+    expect(r0).toMatchObject({ win: false, skill: true, need: PB_NEED });
+    for (const p of pos.slice(0, 4000)) {
+      const real = circleResult(p, j.circles!.cells, IRON_REELS);
+      const got = real.hits.length + real.sevens.length;                           // 許可外の7はバレット1発扱い
+      const sev = real.sevens.filter(c => j.circles!.sevens.includes(c)).length;   // 赤サークルの7は即勝利
+      const end = applyStops(st, j, p, zero).events.find(e => e.t === 'PB_END') as { win: boolean };
+      expect(end.win).toBe(got >= PB_NEED || sev > 0);
+    }
   });
   it('左リール上段の緑7は命中チャンスのあるゲームでだけ（目押しで）止まる', () => {
     const g7at = [7, 8].map(p => (p + 1) % L);  // 上段に緑7が来る中段位置
