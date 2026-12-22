@@ -458,3 +458,5 @@
 .m-gun .snipe-fx.white .sn-white { animation: sn-white .45s ease-out both; }
 @keyframes sn-white { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
 .m-gun .snipe-fx.white .sn-black, .m-gun .snipe-fx.white .sn-fly { opacity: 0; transition: opacity .3s .1s; }
+/* WIN の 3D 文字（WebGL）: 液晶キャンバスに重ねる */
+.m-gun .win3d { position: absolute; pointer-events: none; opacity: 0; z-index: 1; }

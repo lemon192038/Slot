@@ -6,6 +6,7 @@ import { ReelView, THEMES, REELS_W, REELS_H, GAP, PAD_Y } from '../reels.ts';
 import { CELL_W, CELL_H } from '../symbols.ts';
 import { GunLcd } from './lcd.ts';
 import { playSnipe, SNIPE_FX } from './sniper.ts';
+import { Win3D } from './win3d.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
 import '../styles/gun.css';
@@ -193,6 +194,9 @@ export class MachineScreen {
   private async init() {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.iron);
     this.lcd = new GunLcd(this.$<HTMLCanvasElement>('.lcd'));
+    // WIN の 3D 文字（WebGL）。three.js を先読みしておき、使えない端末は 2D のまま
+    this.lcd.win3d = new Win3D(this.$('.screen'), this.$<HTMLCanvasElement>('.lcd'));
+    this.lcd.win3d.preload();
     const oc = this.$<HTMLCanvasElement>('.reel-ov');
     const sc = Math.min(2.5, (window.devicePixelRatio || 1) * 1.1);
     oc.width = REELS_W * sc; oc.height = REELS_H * sc;

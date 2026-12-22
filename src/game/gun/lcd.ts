@@ -1,3 +1,4 @@
+import type { Win3D } from './win3d.ts';
 // IRON SIGHT 液晶（オリジナル演出）。960x540 の論理解像度で描画する。
 import type { Mode, SpKind, LcdMode } from '@core/gun.ts';
 
@@ -12,7 +13,7 @@ export interface GunHud {
   pbLeft: number; pbPts: number; ultima: boolean; uatCount: number; pullback: number; sets: number;
 }
 
-interface Fx { kind: string; t0: number; dur: number; a?: string; b?: string; color?: string; n?: number; unit?: string }
+interface Fx { kind: string; t0: number; dur: number; a?: string; b?: string; color?: string; n?: number; unit?: string; three?: boolean; pre?: string; post?: string }
 
 /** 金属調テキストの配色 */
 const METAL: Record<string, string[]> = {
@@ -65,7 +66,14 @@ export class GunLcd {
   shake(amp = 8, ms = 300) { this.shakeAmp = amp; this.shakeUntil = performance.now() + ms; }
   freezeFx(ms: number) { this.fx.push({ kind: 'freeze', t0: performance.now(), dur: ms }); }
   /** 勝利告知: 虹色の光の粒＋斜体の金属調「WIN」 */
-  win(sub = '', color = '#ffd23f') { this.fx = this.fx.filter(f => f.kind !== 'win'); this.fx.push({ kind: 'win', t0: performance.now(), dur: 3400, b: sub, color }); }
+  /** 3D の WIN（WebGL）。使えるときは WIN と数字を 3D、背景・装飾・日本語を 2D で描く */
+  win3d: Win3D | null = null;
+  win(sub = '', color = '#ffd23f') {
+    this.fx = this.fx.filter(f => f.kind !== 'win');
+    const m = sub.match(/[+\-]?\d[\d,]*/);
+    const three = !!this.win3d?.show(m ? m[0] : null, 3400);
+    this.fx.push({ kind: 'win', t0: performance.now(), dur: 3400, b: sub, color, three, pre: m ? sub.slice(0, m.index).trim() : undefined, post: m ? sub.slice(m.index! + m[0].length).trim() : undefined });
+  }
   /** VS画面（斜め2分割） */
   vs(a: string, b: string, dur = 1800) { this.fx.push({ kind: 'vs', t0: performance.now(), dur, a, b }); }
   /** 敵紹介カード（赤背景） */
@@ -356,8 +364,18 @@ export class GunLcd {
         c.restore();
         c.globalAlpha = Math.min(1, e / 120, (1 - t) * 6);
         const sc = e < 180 ? 2.2 - e / 180 * 1.32 : e < 340 ? 0.88 + (e - 180) / 160 * 0.12 : 1;
-        this.goldWin(c, 480, 220, sc, now);
-        if (f.b) this.goldNum(c, f.b, 480, 450, 76, now);
+        if (f.three) {
+          // 3D が WIN と数字を描く。2D は金の唐草と日本語部分（「差枚」「枚」など）
+          this.goldFrame(c, 480, 220, sc);
+          const w3 = this.win3d!;
+          if (w3.numRight && f.pre !== undefined) {
+            if (f.post) this.goldNum(c, f.post, w3.numRight + 8, 452, 62, now, 200, 'left');
+            if (f.pre) this.goldNum(c, f.pre, 480 - (w3.numRight - 480) - 44, 452, 44, now, 240, 'right');
+          } else if (f.b) this.goldNum(c, f.b, 480, 450, 76, now);
+        } else {
+          this.goldWin(c, 480, 220, sc, now);
+          if (f.b) this.goldNum(c, f.b, 480, 450, 76, now);
+        }
         break;
       }
       case 'vs': {
@@ -634,6 +652,15 @@ export class GunLcd {
     }
   }
 
+  /** 金の唐草装飾だけ（3D の WIN の背後） */
+  goldFrame(c: Ctx, x: number, y: number, s: number) {
+    c.save(); c.translate(x, y); c.scale(s * 1.08, s * 1.08);
+    const gold = c.createLinearGradient(0, -120, 0, 120);
+    gold.addColorStop(0, '#fff6c8'); gold.addColorStop(.25, '#ffd040'); gold.addColorStop(.5, '#b8680a'); gold.addColorStop(.75, '#ffe070'); gold.addColorStop(1, '#8a4800');
+    for (const dir of [-1, 1]) { c.save(); c.scale(dir, 1); c.translate(20, 0); this.filigree(c, gold); c.restore(); }
+    c.restore();
+  }
+
   /** 立体の金「WIN」（押し出し＋金の面＋白いハイライト帯＋流れる光） */
   goldWin(c: Ctx, x: number, y: number, s: number, now: number) {
     c.save(); c.translate(x, y); c.scale(s, s);
@@ -661,10 +688,10 @@ export class GunLcd {
   }
 
   /** 金縁のメタリック（ゴシック体・立体）文字。報酬の枚数など */
-  goldNum(c: Ctx, s: string, x: number, y: number, size: number, now: number, maxW = LW - 60) {
+  goldNum(c: Ctx, s: string, x: number, y: number, size: number, now: number, maxW = LW - 60, align: CanvasTextAlign = 'center') {
     c.save();
     c.font = `900 ${size}px "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
-    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.textAlign = align; c.textBaseline = 'middle';
     const w = c.measureText(s).width; const k = w > maxW ? maxW / w : 1;
     c.translate(x, y); c.scale(k, 1);
     for (let i = 8; i > 0; i--) { c.fillStyle = i > 5 ? '#1a1206' : '#5a3a08'; c.fillText(s, i * .4, i * .9); }
