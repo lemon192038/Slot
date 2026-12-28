@@ -6,6 +6,7 @@ import { Lcd } from './lcd.ts';
 import { SubLcd } from './sublcd.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
+import { EffectOverrides, slotKey } from '../effects.ts';
 import '../styles/v2.css';
 
 const WAIT_MS = 4100; // 1ゲームの最短時間（ウェイト）
@@ -38,6 +39,7 @@ export class MachineScreen {
   private queuedLever = false;
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
 
+  private fxo!: EffectOverrides;
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, private label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
     this.el.className = 'machine-screen m-v2';
@@ -91,6 +93,7 @@ export class MachineScreen {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'));
     if (import.meta.env.DEV) (window as unknown as { __reels: ReelView }).__reels = this.reels;
     this.lcd = new Lcd(this.$<HTMLCanvasElement>('.lcd'));
+    this.fxo = new EffectOverrides(this.backend, 'v2', this.machineId); void this.fxo.load();
     this.sub = new SubLcd(this.$<HTMLCanvasElement>('.sub-lcd'));
     if (import.meta.env.DEV) Object.assign(window, { __lcd: this.lcd, __sub: this.sub });
     const loop = (now: number) => {
@@ -338,6 +341,8 @@ export class MachineScreen {
     const charge = events.reduce((n, e) => n + (e.t === 'CHARGE' ? e.n : 0), 0);
     const sub = this.sub;
     for (const e of events) {
+      // 管理画面で差し替えた演出（replace なら元の演出は行わない）
+      if (this.fxo.has(slotKey(e)) && await this.fxo.play(slotKey(e), this.$('.lcd-frame'), this.$('.cabinet'))) continue;
       switch (e.t) {
         case 'BONUS_FLAG':
           if (['NORMAL', 'CHG', 'CZ', 'EP'].includes(d.mode)) {

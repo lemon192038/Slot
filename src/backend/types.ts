@@ -21,6 +21,25 @@ export interface SpinRow {
   flag: string | null; bet: number; pay: number; stops: number[]; events: { t: string }[]; created_at: string;
 }
 
+/** 演出の差し替え（管理画面で動画・画像を登録） */
+export interface EffectSettings {
+  mode?: 'replace' | 'before';   // replace: 元の演出の代わりに再生 / before: 再生後に元の演出も行う
+  start?: number; end?: number;  // 再生範囲（秒）。end 未指定なら最後まで
+  volume?: number;               // 0〜1
+  fit?: 'cover' | 'contain';     // 液晶への収め方
+  skip?: boolean;                // タップでスキップ可
+  duration?: number;             // 画像の表示秒数
+  caption?: string;              // 重ねて表示する文字
+  captionColor?: string;
+  fadeIn?: number;               // フェード（秒）
+  scope?: 'lcd' | 'cabinet';     // 表示範囲: 液晶のみ / 台全体
+}
+export interface EffectOverride {
+  id: string; model: string; machine_id: string | null; slot: string;
+  media_url: string; media_path: string | null; media_type: 'video' | 'image';
+  settings: EffectSettings; enabled: boolean; updated_at?: string;
+}
+
 export interface AdminApi {
   machines(): Promise<AdminMachine[]>;
   updateMachine(id: string, patch: Partial<{ setting: number; enabled: boolean; name: string; model: string }>): Promise<void>;
@@ -33,6 +52,11 @@ export interface AdminApi {
   spins(limit: number, machineId?: string): Promise<SpinRow[]>;
   getConfig(): Promise<{ initial_coins: number }>;
   setConfig(c: { initial_coins: number }): Promise<void>;
+  inviteAdmin(email: string): Promise<'granted' | 'invited'>;
+  effectsAll(): Promise<EffectOverride[]>;
+  uploadEffect(file: File, onProgress?: (p: number) => void): Promise<{ url: string; path: string }>;
+  saveEffect(e: Omit<EffectOverride, 'id'> & { id?: string }): Promise<void>;
+  deleteEffect(e: EffectOverride): Promise<void>;
 }
 
 export interface Backend {
@@ -49,6 +73,10 @@ export interface Backend {
   lever(machineId: string): Promise<LeverResponse>;
   settle(machineId: string, presses: Press[]): Promise<SettleResponse>;
   leave(machineId: string): Promise<void>;
+  /** その台で有効な演出差し替え（台個別 > 機種全体） */
+  effects(model: string, machineId: string): Promise<EffectOverride[]>;
+  /** 保存済み素材の再生用URL（ローカルデモは IndexedDB の Blob） */
+  mediaUrl(url: string): Promise<string>;
   admin: AdminApi;
 }
 

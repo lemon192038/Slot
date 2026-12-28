@@ -1,7 +1,22 @@
 // ローカルデモ用バックエンド: Supabase未設定時に、同じサーバーロジック(GameServer)をブラウザ内で実行する。
 import { GameServer, GameError, emptyStats, normalizeState, normalizeStats, SEAT_TIMEOUT_MS, type Store, type StateRow, type MachineRow, type Pending, type SpinLog } from '@server';
 import { MODEL_NAMES, type Press, type ModelId } from '@core/index.ts';
-import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow } from './types.ts';
+import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow, type EffectOverride } from './types.ts';
+
+// ローカルデモの演出素材は IndexedDB に Blob で保存（localStorage には入らないため）
+const IDB = 'astral-link-media';
+function idb<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((res, rej) => {
+    const o = indexedDB.open(IDB, 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('m');
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => {
+      const t = o.result.transaction('m', mode); const r = f(t.objectStore('m'));
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    };
+  });
+}
+const blobUrls = new Map<string, string>();
 
 interface LUser { id: string; email: string; password: string; name: string; coins: number; isAdmin: boolean; created_at: string; guest: boolean }
 interface LDb {
@@ -11,6 +26,8 @@ interface LDb {
   spins: SpinRow[];
   config: { initial_coins: number };
   seq: number;
+  effects?: EffectOverride[];
+  invites?: string[];
 }
 
 const KEY = 'astral-link-db-v2';
@@ -110,7 +127,7 @@ export class LocalBackend implements Backend {
     email = email.trim().toLowerCase();
     if (!email || password.length < 6) throw new ApiError('BAD', 'パスワードは6文字以上にしてください');
     if (this.db.users.some(x => x.email === email)) throw new ApiError('BAD', '既に登録されています');
-    const u: LUser = { id: uid(), email, password, name: name || 'プレイヤー', coins: this.db.config.initial_coins, isAdmin: false, created_at: new Date().toISOString(), guest: false };
+    const u: LUser = { id: uid(), email, password, name: name || 'プレイヤー', coins: this.db.config.initial_coins, isAdmin: (this.db.invites ?? []).includes(email), created_at: new Date().toISOString(), guest: false };
     this.db.users.push(u); this.save();
     localStorage.setItem(SESSION_KEY, u.id);
   }
@@ -204,7 +221,49 @@ export class LocalBackend implements Backend {
     spins: async (limit, machineId) => this.db.spins.filter(s => !machineId || s.machine_id === machineId).slice(0, limit),
     getConfig: async () => ({ ...this.db.config }),
     setConfig: async c => { this.db.config = { ...c }; this.save(); },
+    inviteAdmin: async email => {
+      const e = email.trim().toLowerCase();
+      this.db.invites = [...new Set([...(this.db.invites ?? []), e])];
+      const u = this.db.users.find(x => x.email?.toLowerCase() === e);
+      if (u) u.isAdmin = true;
+      this.save();
+      return u ? 'granted' : 'invited';
+    },
+    effectsAll: async () => (this.db.effects ?? []).slice(),
+    uploadEffect: async (file, onProgress) => {
+      const k = uid();
+      await idb('readwrite', st => st.put(file, k));
+      onProgress?.(1);
+      return { url: `idb:${k}`, path: k };
+    },
+    saveEffect: async e => {
+      const list = this.db.effects ??= [];
+      const i = list.findIndex(x => (e.id && x.id === e.id) || (x.model === e.model && x.machine_id === e.machine_id && x.slot === e.slot));
+      const row: EffectOverride = { ...e, id: e.id ?? (i >= 0 ? list[i].id : uid()), updated_at: new Date().toISOString() };
+      if (i >= 0) list[i] = row; else list.push(row);
+      this.save();
+    },
+    deleteEffect: async e => {
+      this.db.effects = (this.db.effects ?? []).filter(x => x.id !== e.id);
+      if (e.media_path && !this.db.effects.some(x => x.media_path === e.media_path)) await idb('readwrite', st => st.delete(e.media_path!)).catch(() => {});
+      this.save();
+    },
   };
+
+  async effects(model: string, machineId: string) {
+    const all = (this.db.effects ?? []).filter(e => e.enabled && e.model === model && (!e.machine_id || e.machine_id === machineId));
+    return all.sort((a, b) => (a.machine_id ? 1 : 0) - (b.machine_id ? 1 : 0));
+  }
+  async mediaUrl(url: string) {
+    if (!url.startsWith('idb:')) return url;
+    const k = url.slice(4);
+    if (!blobUrls.has(k)) {
+      const b = await idb<Blob | undefined>('readonly', st => st.get(k) as IDBRequest<Blob | undefined>);
+      if (!b) throw new ApiError('NOT_FOUND', '素材が見つかりません');
+      blobUrls.set(k, URL.createObjectURL(b));
+    }
+    return blobUrls.get(k)!;
+  }
 
   /** デモ用: 全データ初期化 */
   resetAll() { localStorage.removeItem(KEY); localStorage.removeItem(SESSION_KEY); }

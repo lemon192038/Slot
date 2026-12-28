@@ -1,0 +1,27 @@
+/* 管理画面: 演出差し替え */
+.fx-prog { position: relative; height: 18px; background: #0a1024; border: 1px solid #2c3c74; border-radius: 9px; margin: 10px 0; overflow: hidden; }
+.fx-prog i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #2a7cff, #3ad8ff); transition: width .3s; }
+.fx-prog span { position: relative; font-size: 12px; padding-left: 8px; line-height: 18px; }
+.fx-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); gap: 18px; }
+@media (max-width: 900px) { .fx-grid { grid-template-columns: 1fr; } }
+.fx-src { background: #000; border-radius: 8px; overflow: hidden; }
+.fx-src video, .fx-src img { display: block; width: 100%; max-height: 360px; object-fit: contain; background: #000; }
+.fx-trim { margin: 8px 0; display: grid; gap: 6px; }
+.fx-tl { position: relative; height: 26px; background: #0a1024; border: 1px solid #2c3c74; border-radius: 6px; cursor: pointer; touch-action: none; }
+.fx-range { position: absolute; top: 3px; bottom: 3px; background: rgba(58, 216, 255, .35); border: 1px solid #3ad8ff; border-radius: 4px; }
+.fx-head { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #ffd23f; box-shadow: 0 0 6px #ffd23f; }
+.fx-editor h3 { font-size: 14px; color: #9cf; margin: 12px 0 6px; }
+.fx-mock { position: relative; width: min(100%, 340px); aspect-ratio: 3 / 4; border-radius: 14px; padding: 10px; background: linear-gradient(160deg, #2b3a32, #0e1512); border: 2px solid #4a6a58; display: grid; grid-template-rows: 1.15fr 1fr; gap: 10px; overflow: hidden; }
+.fx-mock-lcd { position: relative; background: #050505; border-radius: 8px; overflow: hidden; display: grid; place-items: center; color: #456; font-size: 12px; }
+.fx-mock-reels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; background: #0b0b0b; border-radius: 8px; }
+.fx-mock-reels i { background: linear-gradient(180deg, #ddd, #fff 50%, #ccc); border-radius: 4px; }
+.fx-mock.cab { outline: 2px dashed #ffd23f; outline-offset: 2px; }
+.fx-right { display: grid; gap: 10px; align-content: start; }
+.fx-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.fx-row select, .fx-row input:not([type=checkbox]):not([type=range]):not([type=color]) { background: #0a1024; color: #fff; border: 1px solid #2c3c74; border-radius: 6px; padding: 6px 8px; font-size: 13px; min-width: 0; flex: 1; }
+.fx-row input[type=range] { flex: 1; }
+.fx-save button { padding: 9px 16px; font-size: 14px; }
+.adm-card button.primary { background: #1f6a3a; border-color: #3aa860; }
+.adm-card button:disabled { opacity: .5; }
+.adm-card .fx-new label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.msg.ok { color: #7f7; }

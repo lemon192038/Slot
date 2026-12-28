@@ -28,5 +28,21 @@ do $$ begin perform admin_set_model((select id from machines where number=103), 
 update machines set setting=6 where number=101;
 select count(*) admin_visible, max(number) from machines;
 select stops, pay from spins;
+-- 管理者招待: 登録済みは即時付与、未登録は登録時に付与
+reset role;
+insert into auth.users(id, email) values ('33333333-3333-3333-3333-333333333333', 'later@example.com');
+set role authenticated; select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+select admin_invite_admin('Later@Example.com') as r_existing, admin_invite_admin('new@example.com') as r_new;
+-- 演出差し替え: 管理者は書ける
+insert into effect_overrides (model, slot, media_url, media_type, settings) values ('gun', 'SC_START', 'https://x/y.mp4', 'video', '{"mode":"replace"}');
+reset role;
+insert into auth.users(id, email) values ('44444444-4444-4444-4444-444444444444', 'NEW@example.com');
+select id, is_admin from profiles where id in ('33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444') order by id;
+do $$ begin if (select count(*) from profiles where is_admin and id in ('33333333-3333-3333-3333-333333333333','44444444-4444-4444-4444-444444444444')) <> 2 then raise exception 'invite failed'; end if; end $$;
+-- プレイヤーは演出を読めるが書けない
+set role authenticated; select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+select count(*) as player_effects from effect_overrides;
+do $$ begin insert into effect_overrides (model, slot, media_url, media_type) values ('gun', 'X', 'u', 'video'); raise exception 'should fail'; exception when insufficient_privilege then null; end $$;
+do $$ begin perform admin_invite_admin('x@example.com'); raise exception 'should fail'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end $$;
 reset role;
 select 'ALL_OK';

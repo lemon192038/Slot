@@ -1,11 +1,12 @@
 // 管理コンソール: 台設定(1〜6)・稼働停止・台追加/削除・データリセット・ユーザーのメダル付与・遊技ログ・初期設定
 import '../styles.css';
 import { getBackend, type AdminMachine, type AdminUser, type SpinRow } from '../backend/index.ts';
+import { effectsTab } from './effects.ts';
 import { ROLE_NAMES, getModel, MODEL_IDS, MODEL_NAMES, type Role } from '@core/index.ts';
 
 const backend = getBackend();
 const root = document.getElementById('admin')!;
-type Tab = 'dash' | 'machines' | 'users' | 'logs' | 'config';
+type Tab = 'dash' | 'machines' | 'users' | 'effects' | 'logs' | 'config';
 let tab: Tab = 'dash';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -42,7 +43,7 @@ async function start() {
       <a class="btn" href="./index.html">ゲーム</a><button class="btn out">ログアウト</button></div></div>
     <nav class="adm-tabs">
       <button data-t="dash">ダッシュボード</button><button data-t="machines">台管理</button>
-      <button data-t="users">ユーザー</button><button data-t="logs">遊技ログ</button><button data-t="config">設定</button>
+      <button data-t="users">ユーザー</button><button data-t="effects">演出差し替え</button><button data-t="logs">遊技ログ</button><button data-t="config">設定</button>
       <button class="reload">↻ 更新</button>
     </nav>
     <main class="adm-main"></main>`;
@@ -60,6 +61,7 @@ async function render() {
     if (tab === 'dash') await dash(main);
     else if (tab === 'machines') await machines(main);
     else if (tab === 'users') await users(main);
+    else if (tab === 'effects') await effectsTab(main, backend, esc);
     else if (tab === 'logs') await logs(main);
     else await config(main);
   } catch (e) { main.innerHTML = `<p class="msg show">${esc((e as Error).message)}</p>`; }
@@ -161,7 +163,18 @@ async function users(main: HTMLElement) {
     <button class="adm-toggle">${u.is_admin ? '権限解除' : '管理者に'}</button></td></tr>`;
   main.innerHTML = `<div class="adm-card"><h2>ユーザー（${us.length}）</h2>
     <table class="adm"><tr><th class="l">表示名</th><th class="l">ID</th><th>メダル</th><th>権限</th><th class="l">登録</th><th class="l">操作</th></tr>${us.map(row).join('')}</table>
-    <p class="note">マイナス値で減算できます（0未満にはなりません）。</p></div>`;
+    <p class="note">マイナス値で減算できます（0未満にはなりません）。</p></div>
+    <div class="adm-card"><h2>メールアドレスで管理者を追加</h2>
+      <form class="adm-form inv"><input name="em" type="email" placeholder="example@example.com" required size="30"> <button>管理者にする</button></form>
+      <p class="note">登録済みならすぐに管理者になります。未登録の場合は、そのメールアドレスで新規登録した時点で管理者になります。</p></div>`;
+  main.querySelector<HTMLFormElement>('.inv')!.addEventListener('submit', async e => {
+    e.preventDefault();
+    const em = String(new FormData(e.target as HTMLFormElement).get('em') ?? '').trim();
+    if (!em) return;
+    const r = await backend.admin.inviteAdmin(em);
+    alert(r === 'granted' ? `${em} に管理者権限を付与しました` : `${em} を招待しました（登録時に管理者になります）`);
+    await render();
+  });
   main.querySelectorAll<HTMLTableRowElement>('tr[data-id]').forEach(tr => {
     const id = tr.dataset.id!;
     tr.querySelector('.g')!.addEventListener('click', async () => {

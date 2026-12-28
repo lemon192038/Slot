@@ -43,7 +43,12 @@ export class Sound {
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
-  toggleMute() {
+  /** 差し替え動画の再生中はゲーム音を絞る */
+  duck(on: boolean) {
+    if (!this.ctx || this.muted) return;
+    this.master.gain.setTargetAtTime(on ? 0.06 : 0.45, this.ctx.currentTime, 0.08);
+  }
+    toggleMute() {
     this.muted = !this.muted;
     localStorage.setItem('al-mute', this.muted ? '1' : '0');
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.45, this.ctx.currentTime, 0.05);

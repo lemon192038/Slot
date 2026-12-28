@@ -6,6 +6,7 @@ import { ReelView, THEMES } from '../reels.ts';
 import { Lcd } from './lcd.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
+import { EffectOverrides, slotKey } from '../effects.ts';
 import '../styles/v1.css';
 
 const WAIT_MS = 4100; // 1ゲームの最短時間（ウェイト）
@@ -35,6 +36,7 @@ export class MachineScreen {
   private queuedLever = false;
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
 
+  private fxo!: EffectOverrides;
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, private label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
     this.el.className = 'machine-screen m-v1';
@@ -87,6 +89,7 @@ export class MachineScreen {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.neon);
     if (import.meta.env.DEV) (window as unknown as { __reels: ReelView }).__reels = this.reels;
     this.lcd = new Lcd(this.$<HTMLCanvasElement>('.lcd'));
+    this.fxo = new EffectOverrides(this.backend, 'v1', this.machineId); void this.fxo.load();
     const loop = (now: number) => {
       if (!this.alive) return;
       this.reels.render(now);
@@ -305,6 +308,8 @@ export class MachineScreen {
   private async playEvents(events: GameEvent[], d: Decision) {
     const adds = events.filter((e): e is { t: 'ADD'; n: number } => e.t === 'ADD').reduce((s, e) => s + e.n, 0);
     for (const e of events) {
+      // 管理画面で差し替えた演出（replace なら元の演出は行わない）
+      if (this.fxo.has(slotKey(e)) && await this.fxo.play(slotKey(e), this.$('.lcd-frame'), this.$('.cabinet'))) continue;
       switch (e.t) {
         case 'BONUS_FLAG':
           if (d.mode === 'NORMAL' || d.mode === 'CZ') {

@@ -10,6 +10,7 @@ import { Win3D } from './win3d.ts';
 import { Jackpot3D } from './jackpot3d.ts';
 import { sound } from '../audio.ts';
 import { leverHTML, kickLever, keyCommand } from '../controls.ts';
+import { EffectOverrides, slotKey } from '../effects.ts';
 import '../styles/gun.css';
 
 const WAIT_MS = 4100;
@@ -140,6 +141,7 @@ export class MachineScreen {
   }
   private blinkCab(ms = 600) { const cab = this.$('.cabinet'); cab.classList.remove('blink'); void cab.offsetWidth; cab.classList.add('blink'); setTimeout(() => cab.classList.remove('blink'), ms); }
 
+  private fxo!: EffectOverrides;
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
     this.el.className = 'machine-screen m-gun';
@@ -215,6 +217,7 @@ export class MachineScreen {
   private async init() {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.iron);
     this.lcd = new GunLcd(this.$<HTMLCanvasElement>('.lcd'));
+    this.fxo = new EffectOverrides(this.backend, 'gun', this.machineId); void this.fxo.load();
     // WIN の 3D 文字（WebGL）。three.js を先読みしておき、使えない端末は 2D のまま
     this.lcd.win3d = new Win3D(this.$('.screen'), this.$<HTMLCanvasElement>('.lcd'));
     this.lcd.win3d.preload();
@@ -637,7 +640,7 @@ export class MachineScreen {
         const pb = ev.find(e => e.t === 'PB_END') as { win: boolean; kind: string } | undefined;
         const reward = sc?.win ? (sc.reward === 'COIN' ? `+${sc.n}枚` : SP_NAMES[sc.reward as keyof typeof SP_NAMES] ?? 'WIN')
           : pb?.win ? SP_NAMES[pb.kind as keyof typeof SP_NAMES] ?? 'WIN' : null;
-        if (reward) await playSnipe(this.$('.cabinet'), { gold, reward, sub: 'WIN', vibe: p => this.vibe(p), onArm: f => { this.snipeFire = f; } });
+        if (reward && !(this.fxo.has('SNIPE') && await this.fxo.play('SNIPE', this.$('.screen'), this.$('.cabinet')))) await playSnipe(this.$('.cabinet'), { gold, reward, sub: 'WIN', vibe: p => this.vibe(p), onArm: f => { this.snipeFire = f; } });
       }
     }
     if (['CH_S', 'CHANCE', 'CR', 'CH_W'].includes(d.role) && ['NORMAL', 'CHG', 'CZ', 'EP'].includes(prev)) {
@@ -659,6 +662,8 @@ export class MachineScreen {
     const charge = events.reduce((n, e) => n + (e.t === 'CHARGE' ? e.n : 0), 0);
     const L = this.lcd;
     for (const e of events) {
+      // 管理画面で差し替えた演出（replace なら元の演出は行わない）
+      if (this.fxo.has(slotKey(e)) && await this.fxo.play(slotKey(e), this.$('.screen'), this.$('.cabinet'))) continue;
       switch (e.t) {
         case 'HIGH': if (Math.random() < 0.3) L.message('空気が変わった…?', '#ffb080', 1200); break;
         case 'BULLET': {
