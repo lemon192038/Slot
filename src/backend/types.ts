@@ -33,6 +33,7 @@ export interface EffectSettings {
   captionColor?: string;
   fadeIn?: number;               // フェード（秒）
   scope?: 'lcd' | 'cabinet';     // 表示範囲: 液晶のみ / 台全体
+  timing?: 'lever' | 'stop';     // ゲームごとの演出: レバーオン時（リール回転中に液晶で再生）/ 全リール停止後
 }
 export interface EffectOverride {
   id: string; model: string; machine_id: string | null; slot: string;

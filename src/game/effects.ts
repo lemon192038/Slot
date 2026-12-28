@@ -2,56 +2,11 @@
 import type { Backend, EffectOverride, EffectSettings } from '../backend/types.ts';
 import { sound } from './audio.ts';
 import './styles/effects.css';
-
-/** 差し替えできる演出ポイント（キー = イベント名、勝敗のあるものは :WIN / :LOSE） */
-export const EFFECT_SLOTS: Record<string, { key: string; label: string }[]> = {
-  gun: [
-    { key: 'CZ_START', label: 'CZ突入（スクワッドファイト）' },
-    { key: 'CZ_END:WIN', label: 'CZ成功' },
-    { key: 'CZ_END:LOSE', label: 'CZ失敗' },
-    { key: 'THE_END', label: 'LAST SHOT（AT確定）' },
-    { key: 'AT_START', label: 'AT突入（IRON RUSH）' },
-    { key: 'SC_START', label: 'スナイパーチャンス（ターゲットチャンス）突入' },
-    { key: 'SNIPE', label: 'スナイパーチャンス／ファントムバトル 命中時のスナイプ演出' },
-    { key: 'SC_END:WIN', label: 'スナイパーチャンス勝利' },
-    { key: 'SC_END:LOSE', label: 'スナイパーチャンス敗北' },
-    { key: 'PB_START', label: 'ファントムバトル突入' },
-    { key: 'PB_END:WIN', label: 'ファントムバトル勝利' },
-    { key: 'PB_END:LOSE', label: 'ファントムバトル敗北' },
-    { key: 'SP_START', label: '上乗せ特化ゾーン突入' },
-    { key: 'UAT_START', label: '上位AT突入（IRON RUSH ∞）' },
-    { key: 'PULLBACK', label: '引き戻し' },
-    { key: 'AT_END', label: 'AT終了（リザルト）' },
-  ],
-  v1: [
-    { key: 'CZ_START', label: 'CZ突入（DIVE ZONE）' },
-    { key: 'CZ_END:LOSE', label: 'CZ失敗' },
-    { key: 'AT_START', label: 'AT突入' },
-    { key: 'BONUS_START', label: 'ボーナス開始' },
-    { key: 'OD_START', label: '上乗せ特化（OVERDRIVE）' },
-    { key: 'UAT_START', label: '上位AT突入' },
-    { key: 'AT_END', label: 'AT終了（リザルト）' },
-    { key: 'LIMIT', label: '有利区間完走' },
-  ],
-  v2: [
-    { key: 'CZ_START', label: 'CZ突入' },
-    { key: 'CZ_END:LOSE', label: 'CZ失敗' },
-    { key: 'AT_START', label: 'AT突入' },
-    { key: 'BONUS_START', label: 'ボーナス開始' },
-    { key: 'BTL_START', label: 'シュートチャンス突入' },
-    { key: 'BTL_END:WIN', label: 'シュートチャンス勝利' },
-    { key: 'BTL_END:LOSE', label: 'シュートチャンス敗北' },
-    { key: 'OD_START', label: '上乗せ特化（STAR PARADE）' },
-    { key: 'UAT_START', label: '上位AT突入' },
-    { key: 'AT_END', label: 'AT終了（リザルト）' },
-    { key: 'LIMIT', label: '有利区間完走' },
-  ],
-};
-
-export const slotKey = (e: { t: string; win?: unknown }) => e.t + (typeof e.win === 'boolean' ? (e.win ? ':WIN' : ':LOSE') : '');
+import { gameSlotKey } from './effect-slots.ts';
+export { EFFECT_SLOTS, slotKey, gameSlotKey, type EffectSlot } from './effect-slots.ts';
 
 /** 再生（管理画面のプレビューと共通）。終了・スキップで resolve */
-export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean } = {}): { done: Promise<void>; stop: () => void } {
+export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean; noSpace?: boolean; underReels?: boolean } = {}): { done: Promise<void>; stop: () => void } {
   const wrap = document.createElement('div');
   wrap.className = 'fx-ovr' + (st.fit === 'contain' ? ' contain' : '');
   const fade = Math.max(0, Math.min(2, st.fadeIn ?? 0.25));
@@ -73,7 +28,9 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
     wrap.appendChild(c);
   }
   if (st.skip !== false && !opts.preview) { const s = document.createElement('div'); s.className = 'fx-skip'; s.textContent = 'TAP / SPACE でスキップ'; wrap.appendChild(s); }
-  host.appendChild(wrap);
+  // リール回転中の演出はリール窓の下に置く（目押しできるように）
+  const rw = opts.underReels ? host.querySelector('.reel-window') : null;
+  if (rw) { wrap.classList.add('under'); host.insertBefore(wrap, rw); } else host.appendChild(wrap);
   requestAnimationFrame(() => wrap.classList.add('on'));
 
   let finish!: () => void;
@@ -88,7 +45,7 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
     wrap.classList.remove('on'); wrap.classList.add('off');
     setTimeout(() => { wrap.remove(); finish(); }, fade * 1000 + 30);
   };
-  const onKey = (ev: KeyboardEvent) => { if (st.skip === false) return; if ([' ', 'Enter', 'Escape'].includes(ev.key)) { ev.preventDefault(); ev.stopPropagation(); end(); } };
+  const onKey = (ev: KeyboardEvent) => { if (st.skip === false) return; if ((opts.noSpace ? ['Escape'] : [' ', 'Enter', 'Escape']).includes(ev.key)) { ev.preventDefault(); ev.stopPropagation(); end(); } };
   if (!opts.preview) {
     window.addEventListener('keydown', onKey, true);
     wrap.addEventListener('pointerdown', ev => { ev.stopPropagation(); if (st.skip !== false) end(); });
@@ -134,6 +91,31 @@ export class EffectOverrides {
     } catch { /* 演出差し替えは任意機能: 取得に失敗しても遊技は続ける */ }
   }
   has(key: string) { return this.map.has(key); }
+
+  private gameKey: string | null = null;
+  private leverFx: { stop: () => void } | null = null;
+  /** レバーオン時: このゲームの演出ポイントを決め、タイミングが「レバーオン時」なら液晶で再生（待たずにリールは回る） */
+  beginGame(st: unknown, mode: string, lcdHost: HTMLElement) {
+    this.leverFx?.stop(); this.leverFx = null;
+    const k = gameSlotKey(this.model, (st ?? {}) as Record<string, unknown>, mode);
+    this.gameKey = k;
+    const e = k ? this.map.get(k) : undefined;
+    if (!e || (e.settings.timing ?? 'lever') !== 'lever') return;
+    void (async () => {
+      let url = this.urls.get(e.id);
+      try { if (!url) { url = await this.backend.mediaUrl(e.media_url); this.urls.set(e.id, url); } } catch { return; }
+      if (this.gameKey !== k) return;
+      const h = playMedia(lcdHost, url, e.media_type, { ...e.settings, scope: 'lcd' }, { noSpace: true, underReels: true });
+      this.leverFx = h; void h.done.then(() => { if (this.leverFx === h) this.leverFx = null; });
+    })();
+  }
+  /** 全リール停止後: タイミングが「全停止後」のゲーム演出を再生（終わるまで待つ） */
+  async afterStop(lcdHost: HTMLElement, cabHost: HTMLElement) {
+    const k = this.gameKey; this.gameKey = null;
+    const e = k ? this.map.get(k) : undefined;
+    if (!k || !e || (e.settings.timing ?? 'lever') !== 'stop') return;
+    await this.play(k, lcdHost, cabHost);
+  }
   mode(key: string) { return this.map.get(key)?.settings.mode ?? 'replace'; }
 
   /** 差し替えがあれば再生。戻り値 true = 元の演出は行わない */

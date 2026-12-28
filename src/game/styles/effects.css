@@ -9,3 +9,6 @@
 .fx-ovr .fx-skip { position: absolute; right: 8px; bottom: 6px; font: 600 11px/1 sans-serif; color: rgba(255, 255, 255, .55); pointer-events: none; }
 .m-v1 .lcd-frame, .m-v2 .lcd-frame { position: relative; }
 .cabinet { position: relative; }
+.fx-ovr.under { z-index: 0; }
+.fx-ovr.under .fx-cap { top: 7%; bottom: auto; }
+.fx-ovr.under .fx-skip { top: 6px; bottom: auto; }

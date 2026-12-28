@@ -1,7 +1,8 @@
 // 管理画面: 演出差し替え（動画・画像のアップロード → 編集 → 保存）
 import type { Backend, EffectOverride, EffectSettings } from '../backend/types.ts';
 import { MODEL_IDS, MODEL_NAMES } from '@core/index.ts';
-import { EFFECT_SLOTS, playMedia } from '../game/effects.ts';
+import { playMedia } from '../game/effects.ts';
+import { EFFECT_SLOTS } from '../game/effect-slots.ts';
 import './effects.css';
 
 type Esc = (s: string) => string;
@@ -18,7 +19,7 @@ export async function effectsTab(main: HTMLElement, backend: Backend, esc: Esc) 
     <td>${e.machine_id ? `${num.get(e.machine_id) ?? '?'}番台` : '全台'}</td>
     <td class="l">${esc(slotLabel(e.model, e.slot))}</td>
     <td>${e.media_type === 'video' ? '動画' : '画像'}</td>
-    <td class="l note">${e.settings.mode === 'before' ? '元の演出の前に再生' : '差し替え'}${e.settings.caption ? ` / 文字「${esc(e.settings.caption)}」` : ''}</td>
+    <td class="l note">${EFFECT_SLOTS[e.model]?.find(x => x.key === e.slot)?.game ? (e.settings.timing === 'stop' ? '全リール停止後に再生' : 'レバーオン時に再生') : e.settings.mode === 'before' ? '元の演出の前に再生' : '差し替え'}${e.settings.caption ? ` / 文字「${esc(e.settings.caption)}」` : ''}</td>
     <td><input type="checkbox" class="en" ${e.enabled ? 'checked' : ''}></td>
     <td class="l"><button class="ed">編集</button> <button class="danger del">削除</button></td></tr>`;
   main.innerHTML = `
@@ -45,7 +46,9 @@ export async function effectsTab(main: HTMLElement, backend: Backend, esc: Esc) 
   const selMach = f.querySelector<HTMLSelectElement>('[name=machine]')!;
   const fill = () => {
     const m = selModel.value;
-    selSlot.innerHTML = (EFFECT_SLOTS[m] ?? []).map(s => `<option value="${s.key}">${esc(s.label)}</option>`).join('');
+    const groups = new Map<string, string[]>();
+    for (const x of EFFECT_SLOTS[m] ?? []) { if (!groups.has(x.group)) groups.set(x.group, []); groups.get(x.group)!.push(`<option value="${x.key}">${esc(x.label)}</option>`); }
+    selSlot.innerHTML = [...groups].map(([g, o]) => `<optgroup label="${esc(g)}">${o.join('')}</optgroup>`).join('');
     selMach.innerHTML = '<option value="">この機種の全台</option>' + ms.filter(x => x.model === m).map(x => `<option value="${x.id}">${x.number}番台</option>`).join('');
   };
   selModel.value = 'gun'; fill();
@@ -92,6 +95,7 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
   const slot = main.querySelector<HTMLElement>('.fx-editor-slot')!;
   const st: EffectSettings = e.settings;
   const isV = e.media_type === 'video';
+  const isGame = !!EFFECT_SLOTS[e.model]?.find(x => x.key === e.slot)?.game;
   slot.innerHTML = `<div class="adm-card fx-editor">
     <h2>編集: ${esc(MODEL_NAMES[e.model as keyof typeof MODEL_NAMES] ?? e.model)} / ${e.machine_id ? `${num.get(e.machine_id) ?? '?'}番台` : '全台'} / ${esc(slotLabel(e.model, e.slot))}</h2>
     <div class="fx-grid">
@@ -107,7 +111,9 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
         <div class="adm-form"><button class="pv">▶ プレビュー再生</button><button class="pvs">■ 停止</button></div>
       </div>
       <div class="fx-right">
-        <label class="fx-row">再生のしかた
+        ${isGame ? `<label class="fx-row">再生するタイミング
+          <select class="timing"><option value="lever">レバーを引いた時（リール回転中に液晶で再生・目押しできる）</option><option value="stop">全リール停止後（再生が終わるまで次のゲームを待つ）</option></select></label>` : ''}
+        <label class="fx-row" ${isGame ? 'hidden' : ''}>再生のしかた
           <select class="mode"><option value="replace">元の演出の代わりに再生（差し替え）</option><option value="before">再生したあと元の演出も行う</option></select></label>
         <label class="fx-row">表示範囲
           <select class="scope"><option value="lcd">液晶だけ</option><option value="cabinet">台全体</option></select></label>
@@ -132,6 +138,12 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
     if (m) m.src = u;
   });
   $<HTMLSelectElement>('.mode').value = st.mode ?? 'replace';
+  const tm = $o<HTMLSelectElement>('.timing');
+  if (tm) {
+    tm.value = st.timing ?? 'lever';
+    const sync = () => { const lv = tm.value === 'lever'; const sc = $<HTMLSelectElement>('.scope'); if (lv) sc.value = 'lcd'; sc.disabled = lv; $('.fx-mock').classList.toggle('cab', sc.value === 'cabinet'); };
+    tm.addEventListener('change', sync); sync();
+  }
   $<HTMLSelectElement>('.scope').value = st.scope ?? 'lcd';
   $<HTMLSelectElement>('.fit').value = st.fit ?? 'cover';
   $<HTMLInputElement>('.fade').value = String(st.fadeIn ?? 0.25);
@@ -168,6 +180,7 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
 
   const collect = (): EffectSettings => ({
     mode: $<HTMLSelectElement>('.mode').value as EffectSettings['mode'],
+    ...(tm ? { timing: tm.value as EffectSettings['timing'] } : {}),
     scope: $<HTMLSelectElement>('.scope').value as EffectSettings['scope'],
     fit: $<HTMLSelectElement>('.fit').value as EffectSettings['fit'],
     fadeIn: Math.max(0, Math.min(2, Number($<HTMLInputElement>('.fade').value) || 0)),

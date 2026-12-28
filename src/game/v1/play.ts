@@ -165,6 +165,7 @@ export class MachineScreen {
       const r = await this.backend.lever(this.machineId);
       this.coins = r.coins;
       this.st = r.state as unknown as MState;
+      this.fxo.beginGame(this.st, this.st.mode, this.$('.lcd-frame'));
       this.lastPay = 0;
       this.refresh();
       this.startGame(r.decision as unknown as Decision, r.resumed);
@@ -306,6 +307,7 @@ export class MachineScreen {
 
   /** 結果イベントの演出 */
   private async playEvents(events: GameEvent[], d: Decision) {
+    await this.fxo.afterStop(this.$('.lcd-frame'), this.$('.cabinet'));
     const adds = events.filter((e): e is { t: 'ADD'; n: number } => e.t === 'ADD').reduce((s, e) => s + e.n, 0);
     for (const e of events) {
       // 管理画面で差し替えた演出（replace なら元の演出は行わない）
