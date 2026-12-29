@@ -132,16 +132,16 @@ export class ReelView {
   }
 
   /** リール1〜3それぞれの位置・大きさ（管理画面の台レイアウト。単位はリール画面の内部座標） */
-  tf: { x: number; y: number; s: number }[] = [{ x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }];
+  tf: { x: number; y: number; s: number; sx?: number; sy?: number }[] = [{ x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }];
   private scale: number;
   /** リールを動かした・大きくした時に枠の外まで描ける余白（内部座標）。0 なら通常どおり元のキャンバスに描く */
   pad = 0;
   private ext: HTMLCanvasElement | null = null;
   private ro: ResizeObserver | null = null;
   static readonly PAD = 240;
-  setTf(tf: { x: number; y: number; s: number }[]) {
+  setTf(tf: { x: number; y: number; s: number; sx?: number; sy?: number }[]) {
     this.tf = tf.map(t => ({ ...t }));
-    const want = this.tf.some(t => t.x || t.y || t.s !== 1) ? ReelView.PAD : 0;
+    const want = this.tf.some(t => t.x || t.y || t.s !== 1 || (t.sx ?? 1) !== 1 || (t.sy ?? 1) !== 1) ? ReelView.PAD : 0;
     if (want !== this.pad) this.setPad(want);
   }
   /** 余白付きの描画先: 元のキャンバスと同じ位置に、余白の分だけ大きいキャンバスを重ねる（元のキャンバスは透明にしてレイアウトだけ保つ） */
@@ -171,14 +171,14 @@ export class ReelView {
   static center(i: number) { return { x: GAP + i * (CELL_W + GAP) + CELL_W / 2, y: PAD_Y + CELL_H * 1.5 }; }
   /** キャンバスにリール i の位置・大きさを掛ける（オーバーレイ描画も同じ座標で描ける） */
   applyTf(c: CanvasRenderingContext2D, i: number) {
-    const t = this.tf[i]; if (!t || (!t.x && !t.y && t.s === 1)) return;
+    const t = this.tf[i]; if (!t || (!t.x && !t.y && t.s === 1 && (t.sx ?? 1) === 1 && (t.sy ?? 1) === 1)) return;
     const o = ReelView.center(i);
-    c.translate(o.x + t.x, o.y + t.y); c.scale(t.s, t.s); c.translate(-o.x, -o.y);
+    c.translate(o.x + t.x, o.y + t.y); c.scale(t.s * (t.sx ?? 1), t.s * (t.sy ?? 1)); c.translate(-o.x, -o.y);
   }
   /** リール i 上の点を調整後の座標へ */
   point(i: number, x: number, y: number) {
     const t = this.tf[i] ?? { x: 0, y: 0, s: 1 }, o = ReelView.center(i);
-    return { x: o.x + t.x + (x - o.x) * t.s, y: o.y + t.y + (y - o.y) * t.s };
+    return { x: o.x + t.x + (x - o.x) * t.s * (t.sx ?? 1), y: o.y + t.y + (y - o.y) * t.s * (t.sy ?? 1) };
   }
 
   render(now: number) {

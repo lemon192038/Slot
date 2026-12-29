@@ -64,7 +64,8 @@ export interface AdminApi {
 }
 
 /** 台レイアウト: 筐体の形（wide=横長 / tall=縦長）→ 部品キー → 移動量(px, 筐体座標)と倍率 */
-export type PartLayout = { x: number; y: number; s: number };
+/** s: 全体の倍率、sx / sy: 横だけ・縦だけの倍率（s に掛ける。省略時 1） */
+export type PartLayout = { x: number; y: number; s: number; sx?: number; sy?: number };
 export type CabinetLayout = Partial<Record<'wide' | 'tall', Record<string, PartLayout>>>;
 
 export interface Backend {

@@ -37,6 +37,10 @@ export const LAYOUT_PARTS: Record<string, LayoutPart[]> = {
 /** 筐体の形（IRON SIGHT は横長画面でワイド筐体） */
 export const variantOf = (root: ParentNode): Variant => (root.querySelector('.cabinet')?.classList.contains('wide') ? 'wide' : 'tall');
 
+/** 横・縦の実際の倍率 */
+export const scaleXY = (l: PartLayout) => [l.s * (l.sx ?? 1), l.s * (l.sy ?? 1)] as const;
+const isIdent = (l: PartLayout) => !l.x && !l.y && l.s === 1 && (l.sx ?? 1) === 1 && (l.sy ?? 1) === 1;
+
 export function applyLayout(root: ParentNode, model: string, layout: CabinetLayout) {
   const v = variantOf(root);
   for (const p of LAYOUT_PARTS[model] ?? []) {
@@ -49,7 +53,8 @@ export function applyLayout(root: ParentNode, model: string, layout: CabinetLayo
       continue;
     }
     el.style.translate = l && (l.x || l.y) ? `${l.x}px ${l.y}px` : '';
-    el.style.scale = l && l.s !== 1 ? String(l.s) : '';
+    const [X, Y] = l ? scaleXY(l) : [1, 1];
+    el.style.scale = X !== 1 || Y !== 1 ? (X === Y ? String(X) : `${X} ${Y}`) : '';
   }
 }
 
@@ -89,7 +94,7 @@ export class LayoutEditor {
       const b = document.createElement('div');
       b.className = 'lay-box';
       b.dataset.key = p.key;
-      b.innerHTML = `<label>${p.label}</label><i class="lay-h" title="拡大縮小"></i>`;
+      b.innerHTML = `<label>${p.label}</label><i class="lay-h" data-m="s" title="拡大縮小（縦横そのまま）"></i><i class="lay-h lay-hx" data-m="sx" title="横に拡大縮小"></i><i class="lay-h lay-hy" data-m="sy" title="縦に拡大縮小"></i>`;
       b.addEventListener('pointerdown', e => this.drag(e, p));
       this.layer.appendChild(b);
       this.boxes.set(p.key, b);
@@ -109,7 +114,13 @@ export class LayoutEditor {
   private set(key: string, l: PartLayout) {
     const v = this.v();
     const m = (this.layout[v] ??= {});
-    if (!l.x && !l.y && l.s === 1) delete m[key]; else m[key] = { x: r1(l.x), y: r1(l.y), s: clampS(l.s) };
+    if (isIdent(l)) delete m[key];
+    else {
+      const o: PartLayout = { x: r1(l.x), y: r1(l.y), s: clampS(l.s) };
+      if ((l.sx ?? 1) !== 1) o.sx = clampS(l.sx!);
+      if ((l.sy ?? 1) !== 1) o.sy = clampS(l.sy!);
+      m[key] = o;
+    }
     this.dirty = true;
     applyLayout(this.root, this.model, this.layout);
     this.renderBar();
@@ -121,14 +132,14 @@ export class LayoutEditor {
     const r = el.getBoundingClientRect();
     if (p.reel === undefined) return { left: r.left, top: r.top, width: r.width, height: r.height };
     const k = r.width / REELS_W, t = this.get(p.key), o = ReelView.center(p.reel);
-    const w = CELL_W * t.s * k, h = CELL_H * 3 * t.s * k;
+    const [X, Y] = scaleXY(t), w = CELL_W * X * k, h = CELL_H * 3 * Y * k;
     return { left: r.left + (o.x + t.x) * k - w / 2, top: r.top + (o.y + t.y) * k - h / 2, width: w, height: h };
   }
   /** 画面上の 1px が部品の translate で何 px か（親の拡大縮小と自身の scale を考慮） */
-  private unit(el: HTMLElement, s: number, p?: LayoutPart) {
+  private unit(el: HTMLElement, sX: number, p?: LayoutPart) {
     if (p?.reel !== undefined) return el.getBoundingClientRect().width / REELS_W || 1;
     const w = el.getBoundingClientRect().width;
-    return el.offsetWidth && w ? w / (el.offsetWidth * s) : 1;
+    return el.offsetWidth && w ? w / (el.offsetWidth * sX) : 1;
   }
 
   private place() {
@@ -147,16 +158,20 @@ export class LayoutEditor {
     const el = this.el(p); if (!el) return;
     this.sel = p.key; this.renderBar();
     const start = this.get(p.key);
-    const k = this.unit(el, start.s, p);
-    const scaling = (e.target as HTMLElement).classList.contains('lay-h');
+    const k = this.unit(el, scaleXY(start)[0], p);
+    const tgt = e.target as HTMLElement;
+    const mode = tgt.classList.contains('lay-h') ? (tgt.dataset.m as 's' | 'sx' | 'sy') : null;
     const r = this.rectOf(p, el);
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const d0 = Math.max(8, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const dx0 = Math.max(8, Math.abs(e.clientX - cx)), dy0 = Math.max(8, Math.abs(e.clientY - cy));
     const x0 = e.clientX, y0 = e.clientY;
     const box = e.currentTarget as HTMLElement;
     box.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
-      if (scaling) this.set(p.key, { ...start, s: clampS(start.s * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0) });
+      if (mode === 's') this.set(p.key, { ...start, s: clampS(start.s * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0) });
+      else if (mode === 'sx') this.set(p.key, { ...start, sx: clampS((start.sx ?? 1) * Math.abs(ev.clientX - cx) / dx0) });
+      else if (mode === 'sy') this.set(p.key, { ...start, sy: clampS((start.sy ?? 1) * Math.abs(ev.clientY - cy) / dy0) });
       else this.set(p.key, { ...start, x: start.x + (ev.clientX - x0) / k, y: start.y + (ev.clientY - y0) / k });
     };
     const up = () => { box.removeEventListener('pointermove', move); box.removeEventListener('pointerup', up); box.removeEventListener('pointercancel', up); };
@@ -187,7 +202,9 @@ export class LayoutEditor {
       <select class="lay-sel"><option value="">部品を選択…</option>${this.parts().map(x => `<option value="${x.key}" ${x.key === this.sel ? 'selected' : ''}>${x.label}</option>`).join('')}</select>
       ${l ? `<label>X<input type="number" step="1" data-f="x" value="${l.x}"></label><label>Y<input type="number" step="1" data-f="y" value="${l.y}"></label>
       <label>倍率<input type="number" step="0.05" min="0.3" max="3" data-f="s" value="${l.s}"></label>
-      <button class="lay-reset1">この部品を戻す</button>` : '<span class="lay-hint">枠をドラッグで移動・右下の丸で拡大縮小・矢印キーで微調整</span>'}
+      <label>横<input type="number" step="0.05" min="0.3" max="3" data-f="sx" value="${l.sx ?? 1}"></label>
+      <label>縦<input type="number" step="0.05" min="0.3" max="3" data-f="sy" value="${l.sy ?? 1}"></label>
+      <button class="lay-reset1">この部品を戻す</button>` : '<span class="lay-hint">枠をドラッグで移動・右下の丸で拡大縮小（右辺=横だけ・下辺=縦だけ）・矢印キーで微調整</span>'}
       <button class="lay-resetall">この形を全部戻す</button>
       <button class="lay-save primary">${this.dirty ? '保存して反映' : '保存済み'}</button>
       <span class="lay-msg"></span>`;
