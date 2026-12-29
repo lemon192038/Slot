@@ -512,3 +512,25 @@ describe('IRON SIGHT 差枚計算（リプレイ）', () => {
     expect(st.remain).toBe(97); expect(st.chainNet).toBe(3);
   });
 });
+
+describe('1確目（左上段緑7）', () => {
+  it('緑7停止後は中リール中段のサークルにどこを押してもバレットが止まる', async () => {
+    const { decideStop } = await import('../supabase/functions/_shared/core/control.ts');
+    const { IRON_REELS } = await import('../supabase/functions/_shared/core/reels.ts');
+    const aim = { cells: [3], hits: [3], sevens: [], tol: 0, g7: true };
+    const g7 = IRON_REELS.windows[0].findIndex(w => w[0] === 'G7');
+    for (let p = 0; p < IRON_REELS.len; p++) {
+      const pos = decideStop(1, p, [g7, null, null], [], IRON_REELS, aim);
+      expect(IRON_REELS.windows[1][pos][1]).toBe('BT');
+    }
+  });
+  it('命中リールが先に止まっていたら緑7は出さない', async () => {
+    const { decideStop } = await import('../supabase/functions/_shared/core/control.ts');
+    const { IRON_REELS } = await import('../supabase/functions/_shared/core/reels.ts');
+    const aim = { cells: [3], hits: [3], sevens: [], tol: 0, g7: true };
+    for (let p = 0; p < IRON_REELS.len; p++) {
+      const pos = decideStop(0, p, [null, 0, null], [], IRON_REELS, aim);
+      expect(IRON_REELS.windows[0][pos][0]).not.toBe('G7');
+    }
+  });
+});

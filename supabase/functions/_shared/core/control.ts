@@ -56,6 +56,7 @@ function scoreOf(wins: WinId[], targets: WinId[]): number {
  */
 export function decideStop(reel: number, press: number, stopped: (number | null)[], targets: WinId[], set: ReelSet = ASTRAL_REELS, aim: CircleAim | null = null): number {
   const mod = set.mod;
+  if (aim?.g7) aim = kakuAim(reel, stopped, aim, set);
   let bestStop = mod(press), bestScore = -Infinity;
   for (let s = 0; s <= MAX_SLIP; s++) {
     const pos = mod(press - s);
@@ -76,11 +77,27 @@ export function decideStop(reel: number, press: number, stopped: (number | null)
  * 許可されたマスへは押し位置から tol コマ以内の滑りでしか引き込まない（目押しが必要）。許可外のサークルには止めない。
  * sym: 色目押しナビの指定図柄（sevens マスはこの図柄のときだけ成功）。g7: 左リール上段の緑7（1確目）を出す/出さない。
  */
-export interface CircleAim { cells: number[]; hits: number[]; sevens: number[]; tol?: number; sym?: string; g7?: boolean; pre?: [number, string][] }
+export interface CircleAim { cells: number[]; hits: number[]; sevens: number[]; tol?: number; sym?: string; g7?: boolean; pre?: [number, string][]; /** 1確目停止後: 命中マスへ最大滑りで引き込む */ kaku?: boolean }
 const SEVEN_SYMS = new Set<string>(['W7', 'G7', 'P7', 'BA', 'R7']);
 export const isSevenSym = (s: string) => SEVEN_SYMS.has(s);
 
 const sevenOk = (sym: string, want?: string) => (want ? sym === want : isSevenSym(sym));
+
+/**
+ * 1確目（左リール上段の緑7）の扱い:
+ * - 出るのは、命中マスのあるリールがまだ1つも止まっていない時だけ（後から出て「1確なのに外れた」を防ぐ）
+ * - 出た後は残りリールの命中マス（バレット）へ最大滑り（4コマ）で引き込む＝どこを押してもバレットが止まる
+ */
+export function kakuAim(reel: number, stopped: (number | null)[], aim: CircleAim, set: ReelSet): CircleAim {
+  const hitReels = new Set(aim.hits.map(c => Math.floor(c / 2)));
+  if (reel === 0) {
+    const anyDone = [...hitReels].some(r => r !== 0 && stopped[r] !== null);
+    return anyDone ? { ...aim, g7: false } : aim;
+  }
+  const l = stopped[0];
+  if (l !== null && set.windows[0][l][0] === 'G7') return { ...aim, kaku: true };
+  return aim;
+}
 
 function aimScore(reel: number, pos: number, aim: CircleAim, set: ReelSet, slip: number): number {
   let sc = 0;
@@ -90,7 +107,7 @@ function aimScore(reel: number, pos: number, aim: CircleAim, set: ReelSet, slip:
     const sym = set.windows[reel][pos][c % 2];
     // 7（勝利確定級）の誤停止は特に避ける
     if (aim.sevens.includes(c)) sc += sevenOk(sym, aim.sym) ? (reach ? 10 : 0) : isSevenSym(sym) ? -30 : 0;
-    else if (aim.hits.includes(c)) sc += sym === 'BT' ? (reach ? 10 : 0) : isSevenSym(sym) ? -30 : 0;
+    else if (aim.hits.includes(c)) sc += sym === 'BT' ? (reach || aim.kaku ? 10 : 0) : isSevenSym(sym) ? -30 : 0;
     else if (isSevenSym(sym)) sc -= 30;
     else if (sym === 'BT') sc -= 10;
   }
