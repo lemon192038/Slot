@@ -1,4 +1,6 @@
 // 台（遊技画面）のコントローラ: レバー→サーバー抽選→目押し停止→サーバー確定→演出
+import { availH } from '../layout.ts';
+import { LayoutApplier } from '../layout.ts';
 import { targetsFor, decideStop, ROLE_NAMES, MODE_NAMES, BONUS_CAP, type Decision, type MState, type Press, type GameEvent, type WinId } from '@core/index.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
 import { ReelView } from '../reels.ts';
@@ -40,6 +42,8 @@ export class MachineScreen {
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
 
   private fxo!: EffectOverrides;
+  /** 管理画面で調整した部品の位置・大きさ */
+  lay?: LayoutApplier;
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, private label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
     this.el.className = 'machine-screen m-v2';
@@ -56,7 +60,7 @@ export class MachineScreen {
 
   private fit = () => {
     const cab = this.$('.cabinet');
-    const s = Math.min(window.innerWidth / CAB_W, window.innerHeight / CAB_H);
+    const s = Math.min(window.innerWidth / CAB_W, availH() / CAB_H);
     cab.style.transform = `scale(${s})`;
     this.$('.cabinet-holder').style.height = `${CAB_H * s}px`;
     this.$('.cabinet-holder').style.width = `${CAB_W * s}px`;
@@ -94,6 +98,7 @@ export class MachineScreen {
     if (import.meta.env.DEV) (window as unknown as { __reels: ReelView }).__reels = this.reels;
     this.lcd = new Lcd(this.$<HTMLCanvasElement>('.lcd'));
     this.fxo = new EffectOverrides(this.backend, 'v2', this.machineId); void this.fxo.load();
+    this.lay = new LayoutApplier(this.backend, 'v2', this.el); void this.lay.load();
     this.sub = new SubLcd(this.$<HTMLCanvasElement>('.sub-lcd'));
     if (import.meta.env.DEV) Object.assign(window, { __lcd: this.lcd, __sub: this.sub });
     const loop = (now: number) => {

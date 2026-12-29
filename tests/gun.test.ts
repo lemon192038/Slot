@@ -459,7 +459,7 @@ describe('IRON SIGHT 特殊モード（GGO相当）', () => {
   });
   it('スナイプ: AT中は常に高確（弱レア役でターゲットチャンス約50%）', () => {
     let sc = 0, n = 0;
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < 40000; i++) {
       const st = base({ mode: 'AT', remain: 100, scAt: 999, ggo: 'SNIPE', ggoInit: true });
       const d = lever(st, 1, Math.random);
       if (!['CH_W', 'CR'].includes(d.role)) continue;

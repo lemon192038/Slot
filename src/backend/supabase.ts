@@ -1,7 +1,7 @@
 // Supabase バックエンド: 認証・ホール一覧・着席は RPC、ゲーム処理は Edge Function「slot」で行う。
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Press } from '@core/index.ts';
-import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow, type AdminUser, type EffectOverride } from './types.ts';
+import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow, type AdminUser, type EffectOverride, type CabinetLayout } from './types.ts';
 import { normalizeState, normalizeStats, type PublicState, type LeverResponse, type SettleResponse } from '@server';
 
 export class SupabaseBackend implements Backend {
@@ -71,6 +71,10 @@ export class SupabaseBackend implements Backend {
     return (r.data as EffectOverride[]).sort((a, b) => (a.machine_id ? 1 : 0) - (b.machine_id ? 1 : 0));
   }
   async mediaUrl(url: string) { return url; }
+  async layout(model: string) {
+    const r = await this.sb.from('cabinet_layouts').select('layout').eq('model', model).maybeSingle();
+    return (r.error || !r.data ? {} : r.data.layout) as CabinetLayout;   // 未作成でも遊技は止めない
+  }
 
   admin: AdminApi = {
     machines: async () => {
@@ -110,6 +114,10 @@ export class SupabaseBackend implements Backend {
       this.check(await this.sb.storage.from('effects').upload(path, file, { contentType: file.type || undefined, cacheControl: '31536000', upsert: false }));
       onProgress?.(1);
       return { url: this.sb.storage.from('effects').getPublicUrl(path).data.publicUrl, path };
+    },
+    saveLayout: async (model, layout) => {
+      const { data: u } = await this.sb.auth.getUser();
+      this.check(await this.sb.from('cabinet_layouts').upsert({ model, layout, updated_by: u.user?.id ?? null, updated_at: new Date().toISOString() }));
     },
     saveEffect: async e => {
       const { data: u } = await this.sb.auth.getUser();

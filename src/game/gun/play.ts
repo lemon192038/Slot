@@ -1,4 +1,6 @@
 // IRON SIGHT（オリジナル機種）の遊技画面: レバー→サーバー抽選→目押し停止→サーバー確定→演出
+import { availH } from '../layout.ts';
+import { LayoutApplier } from '../layout.ts';
 import { targetsAt, decideStop, IRON_REELS, type Press, type WinId, type Role } from '@core/index.ts';
 import { MODE_NAMES, SP_NAMES, LCD_MODE_NAMES, BULLET_MAX, CNAVI_SYMS, THE_END_HOLES, ITEM_NAMES, SC_GAMES, type Decision, type MState, type GameEvent, type Circles } from '@core/gun.ts';
 import { ApiError, type Backend, type Stats } from '../../backend/index.ts';
@@ -144,6 +146,8 @@ export class MachineScreen {
   private blinkCab(ms = 600) { const cab = this.$('.cabinet'); cab.classList.remove('blink'); void cab.offsetWidth; cab.classList.add('blink'); setTimeout(() => cab.classList.remove('blink'), ms); }
 
   private fxo!: EffectOverrides;
+  /** 管理画面で調整した部品の位置・大きさ */
+  lay?: LayoutApplier;
   constructor(private root: HTMLElement, private backend: Backend, private machineId: string, label: string, private onExit: (msg?: string) => void) {
     this.el = document.createElement('div');
     this.el.className = 'machine-screen m-gun';
@@ -159,11 +163,12 @@ export class MachineScreen {
   private $ = <T extends HTMLElement = HTMLElement>(s: string) => this.el.querySelector(s) as T;
 
   private fit = () => {
-    const wide = window.innerWidth / window.innerHeight > 1.05;
+    const wide = window.innerWidth / availH() > 1.05;
     const W = wide ? WIDE_W : CAB_W, H = wide ? WIDE_H : CAB_H;
     const cab = this.$('.cabinet');
     cab.classList.toggle('wide', wide);
-    const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+    this.lay?.apply();
+    const s = Math.min(window.innerWidth / W, availH() / H);
     cab.style.transform = `scale(${s})`;
     this.$('.cabinet-holder').style.height = `${H * s}px`;
     this.$('.cabinet-holder').style.width = `${W * s}px`;
@@ -224,6 +229,7 @@ export class MachineScreen {
     this.reels = new ReelView(this.$<HTMLCanvasElement>('.reels'), undefined, THEMES.iron);
     this.lcd = new GunLcd(this.$<HTMLCanvasElement>('.lcd'));
     this.fxo = new EffectOverrides(this.backend, 'gun', this.machineId); void this.fxo.load();
+    this.lay = new LayoutApplier(this.backend, 'gun', this.el); void this.lay.load();
     // WIN の 3D 文字（WebGL）。three.js を先読みしておき、使えない端末は 2D のまま
     this.lcd.win3d = new Win3D(this.$('.screen'), this.$<HTMLCanvasElement>('.lcd'));
     this.lcd.win3d.preload();

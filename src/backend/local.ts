@@ -1,7 +1,7 @@
 // ローカルデモ用バックエンド: Supabase未設定時に、同じサーバーロジック(GameServer)をブラウザ内で実行する。
 import { GameServer, GameError, emptyStats, normalizeState, normalizeStats, SEAT_TIMEOUT_MS, type Store, type StateRow, type MachineRow, type Pending, type SpinLog } from '@server';
 import { MODEL_NAMES, type Press, type ModelId } from '@core/index.ts';
-import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow, type EffectOverride } from './types.ts';
+import { ApiError, type Backend, type Session, type HallMachine, type AdminApi, type AdminMachine, type SpinRow, type EffectOverride, type CabinetLayout } from './types.ts';
 
 // ローカルデモの演出素材は IndexedDB に Blob で保存（localStorage には入らないため）
 const IDB = 'astral-link-media';
@@ -28,6 +28,7 @@ interface LDb {
   seq: number;
   effects?: EffectOverride[];
   invites?: string[];
+  layouts?: Record<string, CabinetLayout>;
 }
 
 const KEY = 'astral-link-db-v2';
@@ -236,6 +237,11 @@ export class LocalBackend implements Backend {
       onProgress?.(1);
       return { url: `idb:${k}`, path: k };
     },
+    saveLayout: async (model, layout) => {
+      if (!this.me().isAdmin) throw new ApiError('FORBIDDEN', '管理者のみ');
+      (this.db.layouts ??= {})[model] = structuredClone(layout);
+      this.save();
+    },
     saveEffect: async e => {
       const list = this.db.effects ??= [];
       const i = list.findIndex(x => (e.id && x.id === e.id) || (x.model === e.model && x.machine_id === e.machine_id && x.slot === e.slot));
@@ -254,6 +260,7 @@ export class LocalBackend implements Backend {
     const all = (this.db.effects ?? []).filter(e => e.enabled && e.model === model && (!e.machine_id || e.machine_id === machineId));
     return all.sort((a, b) => (a.machine_id ? 1 : 0) - (b.machine_id ? 1 : 0));
   }
+  async layout(model: string) { return structuredClone(this.db.layouts?.[model] ?? {}); }
   async mediaUrl(url: string) {
     if (!url.startsWith('idb:')) return url;
     const k = url.slice(4);

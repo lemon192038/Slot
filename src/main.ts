@@ -135,6 +135,27 @@ async function hallView(s: Session, msg?: string) {
   hallTimer = window.setInterval(load, 15000);
 }
 
+/** 管理画面の「台レイアウト」から開く編集モード（?layout=<機種>）。遊技はせず、台の見た目だけ表示して部品を調整する */
+async function layoutEditView(model: ModelId) {
+  const s = await backend.session().catch(() => null);
+  if (!s?.isAdmin) { app.innerHTML = '<p class="lay-deny">管理者でログインしてください（ログイン後にこのページを開き直してください）</p>'; return; }
+  const [{ LayoutEditor }, Ctor] = await Promise.all([import('./game/layout.ts'), SCREENS[model]()]);
+  const m = getModel(model);
+  const stats = { games: 0, coin_in: 0, coin_out: 0, big: 0, reg: 0, at: 0, uat: 0, cz: 0, max_got: 0, history: [] };
+  const nope = () => Promise.reject(new Error('レイアウト編集中は遊技できません'));
+  // 遊技画面に渡す見本用バックエンド（サーバーには何も書かない）
+  const preview = Object.assign(Object.create(backend), {
+    state: async () => ({ machine: { id: 'preview', number: 0, name: MODEL_NAMES[model], model }, state: m.initialState(), pending: null, coins: 1000, stats }),
+    lever: nope, settle: nope, heartbeat: async () => {}, leave: async () => {}, effects: async () => [],
+  }) as typeof backend;
+  document.body.classList.add('layout-edit');
+  app.innerHTML = '';
+  current = new Ctor(app, preview, 'preview', 'レイアウト編集', () => {});
+  const layout = await backend.layout(model);
+  new LayoutEditor(app, model, layout, l => backend.admin.saveLayout(model, l));
+}
+
 window.addEventListener('pagehide', () => { if (current) current.destroy(); });
 document.addEventListener('gesturestart', e => e.preventDefault()); // iOS ピンチズーム抑止
-void route();
+const layoutModel = new URLSearchParams(location.search).get('layout') as ModelId | null;
+if (layoutModel && layoutModel in SCREENS) void layoutEditView(layoutModel); else void route();

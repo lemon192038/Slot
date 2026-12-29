@@ -2,11 +2,12 @@
 import '../styles.css';
 import { getBackend, type AdminMachine, type AdminUser, type SpinRow } from '../backend/index.ts';
 import { effectsTab } from './effects.ts';
+import { layoutTab } from './layout.ts';
 import { ROLE_NAMES, getModel, MODEL_IDS, MODEL_NAMES, type Role } from '@core/index.ts';
 
 const backend = getBackend();
 const root = document.getElementById('admin')!;
-type Tab = 'dash' | 'machines' | 'users' | 'effects' | 'logs' | 'config';
+type Tab = 'dash' | 'machines' | 'users' | 'effects' | 'layout' | 'logs' | 'config';
 let tab: Tab = 'dash';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -43,7 +44,7 @@ async function start() {
       <a class="btn" href="./index.html">ゲーム</a><button class="btn out">ログアウト</button></div></div>
     <nav class="adm-tabs">
       <button data-t="dash">ダッシュボード</button><button data-t="machines">台管理</button>
-      <button data-t="users">ユーザー</button><button data-t="effects">演出差し替え</button><button data-t="logs">遊技ログ</button><button data-t="config">設定</button>
+      <button data-t="users">ユーザー</button><button data-t="effects">演出差し替え</button><button data-t="layout">台レイアウト</button><button data-t="logs">遊技ログ</button><button data-t="config">設定</button>
       <button class="reload">↻ 更新</button>
     </nav>
     <main class="adm-main"></main>`;
@@ -62,6 +63,7 @@ async function render() {
     else if (tab === 'machines') await machines(main);
     else if (tab === 'users') await users(main);
     else if (tab === 'effects') await effectsTab(main, backend, esc);
+    else if (tab === 'layout') layoutTab(main, esc);
     else if (tab === 'logs') await logs(main);
     else await config(main);
   } catch (e) { main.innerHTML = `<p class="msg show">${esc((e as Error).message)}</p>`; }

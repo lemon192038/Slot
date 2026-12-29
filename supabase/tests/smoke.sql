@@ -44,5 +44,13 @@ set role authenticated; select set_config('request.jwt.claim.sub','11111111-1111
 select count(*) as player_effects from effect_overrides;
 do $$ begin insert into effect_overrides (model, slot, media_url, media_type) values ('gun', 'X', 'u', 'video'); raise exception 'should fail'; exception when insufficient_privilege then null; end $$;
 do $$ begin perform admin_invite_admin('x@example.com'); raise exception 'should fail'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end $$;
+-- 台レイアウト: 管理者だけ書ける・プレイヤーは読める
+set role authenticated; select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+insert into cabinet_layouts (model, layout) values ('gun', '{"wide":{"reels":{"x":10,"y":0,"s":1.1}}}');
+set role authenticated; select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+select count(*) as player_layouts from cabinet_layouts;
+do $$ begin update cabinet_layouts set layout = '{}'; if found then raise exception 'player wrote layout'; end if; end $$;
+do $$ begin insert into cabinet_layouts (model) values ('v1'); raise exception 'should fail'; exception when insufficient_privilege then null; end $$;
 reset role;
 select 'ALL_OK';
+

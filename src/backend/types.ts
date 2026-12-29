@@ -58,8 +58,14 @@ export interface AdminApi {
   effectsAll(): Promise<EffectOverride[]>;
   uploadEffect(file: File, onProgress?: (p: number) => void): Promise<{ url: string; path: string }>;
   saveEffect(e: Omit<EffectOverride, 'id'> & { id?: string }): Promise<void>;
+  /** 台レイアウト（部品の位置・大きさ）を保存。空オブジェクトで初期状態に戻す */
+  saveLayout(model: string, layout: CabinetLayout): Promise<void>;
   deleteEffect(e: EffectOverride): Promise<void>;
 }
+
+/** 台レイアウト: 筐体の形（wide=横長 / tall=縦長）→ 部品キー → 移動量(px, 筐体座標)と倍率 */
+export type PartLayout = { x: number; y: number; s: number };
+export type CabinetLayout = Partial<Record<'wide' | 'tall', Record<string, PartLayout>>>;
 
 export interface Backend {
   kind: 'local' | 'supabase';
@@ -79,6 +85,8 @@ export interface Backend {
   effects(model: string, machineId: string): Promise<EffectOverride[]>;
   /** 保存済み素材の再生用URL（ローカルデモは IndexedDB の Blob） */
   mediaUrl(url: string): Promise<string>;
+  /** 機種の台レイアウト（未設定なら {}） */
+  layout(model: string): Promise<CabinetLayout>;
   admin: AdminApi;
 }
 
