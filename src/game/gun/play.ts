@@ -15,6 +15,8 @@ import '../styles/gun.css';
 
 const WAIT_MS = 4100;
 export const CAB_W = 860, CAB_H = 1440;
+/** 横長画面（iPad横・PC）用: 液晶とリールを大きく見せるワイド筐体 */
+export const WIDE_W = 1500, WIDE_H = 1010;
 const CHAIN = ['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'];
 const WIN_COLOR: Record<WinId, string> = {
   BL: '#ffd84a', RP: '#4cf', CR: '#3f6', CH_CORNER: '#f46', CH_CENTER: '#f46', CHANCE: '#fa3', BIG: '#f33', REG: '#39f',
@@ -157,10 +159,14 @@ export class MachineScreen {
   private $ = <T extends HTMLElement = HTMLElement>(s: string) => this.el.querySelector(s) as T;
 
   private fit = () => {
-    const s = Math.min(window.innerWidth / CAB_W, window.innerHeight / CAB_H);
-    this.$('.cabinet').style.transform = `scale(${s})`;
-    this.$('.cabinet-holder').style.height = `${CAB_H * s}px`;
-    this.$('.cabinet-holder').style.width = `${CAB_W * s}px`;
+    const wide = window.innerWidth / window.innerHeight > 1.05;
+    const W = wide ? WIDE_W : CAB_W, H = wide ? WIDE_H : CAB_H;
+    const cab = this.$('.cabinet');
+    cab.classList.toggle('wide', wide);
+    const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+    cab.style.transform = `scale(${s})`;
+    this.$('.cabinet-holder').style.height = `${H * s}px`;
+    this.$('.cabinet-holder').style.width = `${W * s}px`;
   };
 
   private bind() {

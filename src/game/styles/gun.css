@@ -555,3 +555,40 @@
 .m-gun .btn-stop { background: radial-gradient(circle at 40% 32%, #7a4030, #3a1206 72%); box-shadow: 0 0 0 5px #2a2c2e, 0 0 0 7px #9aa2aa, inset 0 -6px 10px rgba(0,0,0,.6); }
 .m-gun .btn-stop.lit { background: radial-gradient(circle at 42% 34%, #fff2e0 0%, #ffb070 18%, #ff6a10 48%, #c02a00 78%);
   box-shadow: 0 0 0 5px #2a2c2e, 0 0 0 7px #c8cfd6, inset 0 -6px 12px rgba(120,20,0,.6), inset 0 4px 8px rgba(255,255,255,.5), 0 0 26px #ff7a10, 0 0 60px rgba(255,90,0,.55); }
+
+/* ===== ワイド筐体（横長画面）: 液晶とリールを大きく。リールは液晶の下段に重なる透過液晶風 ===== */
+.m-gun .cabinet.wide { width: 1500px; height: 1010px; border-radius: 34px; }
+.m-gun .cabinet.wide .cab-head { height: 78px; clip-path: none; }
+.m-gun .cabinet.wide .spk { display: none; }
+.m-gun .cabinet.wide .light-bar { top: 6px; width: 520px; height: 12px; }
+.m-gun .cabinet.wide .logo-plate { top: 20px; height: 52px; width: 400px; flex-direction: row; gap: 14px; }
+.m-gun .cabinet.wide .logo { font-size: 32px; }
+.m-gun .cabinet.wide .mode-name { margin-top: 0; font-size: 15px; }
+.m-gun .cabinet.wide .cab-main { height: 760px; padding: 0 18px; gap: 10px; }
+.m-gun .cabinet.wide .cab-main::before { left: 118px; right: 118px; top: -8px; bottom: -8px; }
+.m-gun .cabinet.wide .side-l { width: 100px; padding-top: 250px; gap: 16px; }
+.m-gun .cabinet.wide .side-l .bullet-box { width: 76px; }
+.m-gun .cabinet.wide .side-l .bullets i { width: 18px; height: 34px; }
+.m-gun .cabinet.wide .side-l .trophy, .m-gun .cabinet.wide .side-l .item-box { transform: scale(1.25); }
+.m-gun .cabinet.wide .screen { flex: none; width: 1240px; border-width: 5px; }
+.m-gun .cabinet.wide .lcd { height: auto; aspect-ratio: 16 / 9; }
+/* リール: 液晶幅の約7割。下に情報帯（LAST / TOTAL） */
+.m-gun .cabinet.wide .reel-window { width: 800px; height: 469px; bottom: 46px; left: 50%; }
+.m-gun .cabinet.wide .infobar { height: 40px; left: 18px; right: 18px; font-size: 22px; padding: 0 16px;
+  background: linear-gradient(180deg, rgba(10, 16, 20, .55), rgba(6, 10, 14, .92)); border-top: 2px solid rgba(42, 216, 255, .6); }
+.m-gun .cabinet.wide .led { top: 10px; bottom: 10px; width: 9px; }
+/* ライフル: 右側でリールに被さる位置に大きく */
+.m-gun .cabinet.wide .rifle { right: 0; top: 150px; width: 150px; height: 546px; }
+/* 下段: 情報表示・クレジット・操作を1段にまとめる */
+.m-gun .cabinet.wide .data { position: absolute; left: 130px; right: 130px; top: 848px; margin: 0; height: 34px; }
+.m-gun .cabinet.wide .data b { font-size: 17px; display: inline; margin-right: 6px; }
+.m-gun .cabinet.wide .data span { font-size: 11px; }
+.m-gun .cabinet.wide .panel { position: absolute; left: 30px; top: 890px; width: 330px; margin: 0; height: 110px; flex-wrap: wrap; gap: 4px 6px; padding: 6px; align-content: center; }
+.m-gun .cabinet.wide .panel .seg { min-width: 90px; padding: 3px 8px; }
+.m-gun .cabinet.wide .panel .seg span { font-size: 24px; }
+.m-gun .cabinet.wide .controls { position: absolute; left: 372px; right: 30px; top: 890px; margin: 0; height: 110px; }
+.m-gun .cabinet.wide .low-panel, .m-gun .cabinet.wide .tray { display: none; }
+/* スナイプ演出は縦長(860x1440)で作ってあるので、ワイドでは縮小して中央に置き、周りを暗転 */
+.m-gun .cabinet.wide .snipe-fx { inset: auto; left: 50%; top: 0; width: 860px; height: 1440px; transform: translateX(-50%) scale(.7014); transform-origin: 50% 0; box-shadow: 0 0 0 1200px #000; }
+.m-gun .cabinet.wide .controls { height: 104px; }
+.m-gun .cabinet.wide .help { inset: 90px 120px auto; max-height: 820px; }
