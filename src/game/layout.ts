@@ -45,7 +45,7 @@ export function applyLayout(root: ParentNode, model: string, layout: CabinetLayo
     const l = layout[v]?.[p.key];
     if (p.reel !== undefined) {
       const rv = (el as HTMLElement & { __rv?: ReelView }).__rv;
-      if (rv) rv.tf[p.reel] = l ? { ...l } : { x: 0, y: 0, s: 1 };
+      if (rv) { const tf = rv.tf.slice(); tf[p.reel] = l ? { ...l } : { x: 0, y: 0, s: 1 }; rv.setTf(tf); }
       continue;
     }
     el.style.translate = l && (l.x || l.y) ? `${l.x}px ${l.y}px` : '';

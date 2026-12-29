@@ -77,7 +77,6 @@ export class MachineScreen {
   private reels!: ReelView;
   private lcd!: GunLcd;
   private jp3d: Jackpot3D | null = null;
-  private ov!: CanvasRenderingContext2D;
   private phase: Phase = 'init';
   private st!: MState;
   private stats!: Stats;
@@ -235,10 +234,6 @@ export class MachineScreen {
     this.lcd.win3d.preload();
     this.jp3d = new Jackpot3D(this.$('.screen'));
     void this.jp3d.preload();
-    const oc = this.$<HTMLCanvasElement>('.reel-ov');
-    const sc = Math.min(2.5, (window.devicePixelRatio || 1) * 1.1);
-    oc.width = REELS_W * sc; oc.height = REELS_H * sc;
-    this.ov = oc.getContext('2d')!; this.ov.scale(sc, sc);
     this.drawPanel();
     if (import.meta.env.DEV) Object.assign(window, { __reels: this.reels, __lcd: this.lcd });
     const loop = (now: number) => {
@@ -789,8 +784,8 @@ export class MachineScreen {
 
   // ---- ターゲットサークル（リール上・中段6マス） ----
   private drawOverlay(now: number) {
-    const c = this.ov;
-    c.clearRect(0, 0, REELS_W, REELS_H);
+    // リールと同じキャンバスへ重ねて描く（台レイアウトでリールを動かしても位置がずれない）
+    const c = this.reels.ctx;
     const ci = this.circles;
     // 押し順ナビ: 各リールの真上に丸数字（次に押すリールは青）
     const o = this.lcd.naviOrder;
@@ -981,7 +976,7 @@ const TEMPLATE = (label: string) => `
       <i class="led l"></i><i class="led r"></i><i class="rb-frame"></i>
       <canvas class="lcd"></canvas><div class="at-menu"></div>${PULL_FX}
       <div class="infobar"><span class="ib-l"></span><span class="ib-r"></span></div>
-      <div class="reel-window"><canvas class="reels"></canvas><canvas class="reel-ov"></canvas></div>
+      <div class="reel-window"><canvas class="reels"></canvas></div>
     </div>
     <button class="rifle" aria-label="ライフルギミック">${RIFLE_SVG}</button>
   </div>

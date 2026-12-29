@@ -37,6 +37,7 @@ export class ReelView {
 
   constructor(public canvas: HTMLCanvasElement, initial: number[] = [3, 3, 3], public theme: ReelTheme = THEMES.pastel) {
     const scale = Math.min(3, (window.devicePixelRatio || 1) * 1.25);
+    this.scale = scale;
     canvas.width = Math.round(REELS_W * scale);
     canvas.height = Math.round(REELS_H * scale);
     this.ctx = canvas.getContext('2d')!;
@@ -132,6 +133,40 @@ export class ReelView {
 
   /** リール1〜3それぞれの位置・大きさ（管理画面の台レイアウト。単位はリール画面の内部座標） */
   tf: { x: number; y: number; s: number }[] = [{ x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }];
+  private scale: number;
+  /** リールを動かした・大きくした時に枠の外まで描ける余白（内部座標）。0 なら通常どおり元のキャンバスに描く */
+  pad = 0;
+  private ext: HTMLCanvasElement | null = null;
+  private ro: ResizeObserver | null = null;
+  static readonly PAD = 240;
+  setTf(tf: { x: number; y: number; s: number }[]) {
+    this.tf = tf.map(t => ({ ...t }));
+    const want = this.tf.some(t => t.x || t.y || t.s !== 1) ? ReelView.PAD : 0;
+    if (want !== this.pad) this.setPad(want);
+  }
+  /** 余白付きの描画先: 元のキャンバスと同じ位置に、余白の分だけ大きいキャンバスを重ねる（元のキャンバスは透明にしてレイアウトだけ保つ） */
+  private setPad(P: number) {
+    this.pad = P;
+    this.ro?.disconnect(); this.ro = null;
+    this.ext?.remove(); this.ext = null;
+    const base = this.canvas.getContext('2d')!;
+    base.setTransform(1, 0, 0, 1, 0, 0); base.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!P) { this.ctx = base; return; }
+    const ext = document.createElement('canvas');
+    ext.className = 'reels-ext';
+    ext.width = Math.round((REELS_W + 2 * P) * this.scale); ext.height = Math.round((REELS_H + 2 * P) * this.scale);
+    Object.assign(ext.style, { position: 'absolute', pointerEvents: 'none', margin: '0' });
+    const par = this.canvas.parentElement!;
+    if (getComputedStyle(par).position === 'static') par.style.position = 'relative';
+    this.canvas.after(ext);
+    this.ext = ext; this.ctx = ext.getContext('2d')!;
+    const place = () => {
+      const b = this.canvas, k = b.offsetWidth / REELS_W;
+      Object.assign(ext.style, { left: `${b.offsetLeft - P * k}px`, top: `${b.offsetTop - P * k}px`, width: `${(REELS_W + 2 * P) * k}px`, height: `${(REELS_H + 2 * P) * k}px` });
+    };
+    place();
+    this.ro = new ResizeObserver(place); this.ro.observe(this.canvas);
+  }
   /** リール i の中心（調整前） */
   static center(i: number) { return { x: GAP + i * (CELL_W + GAP) + CELL_W / 2, y: PAD_Y + CELL_H * 1.5 }; }
   /** キャンバスにリール i の位置・大きさを掛ける（オーバーレイ描画も同じ座標で描ける） */
@@ -148,8 +183,9 @@ export class ReelView {
 
   render(now: number) {
     this.update(now);
-    const c = this.ctx;
-    c.clearRect(0, 0, REELS_W, REELS_H);
+    const c = this.ctx, P = this.pad;
+    c.setTransform(this.scale, 0, 0, this.scale, P * this.scale, P * this.scale);
+    c.clearRect(-P, -P, REELS_W + 2 * P, REELS_H + 2 * P);
     const og = c.createLinearGradient(0, 0, 0, REELS_H);
     const T = this.theme;
     og.addColorStop(0, T.outer[0]); og.addColorStop(0.5, T.outer[1]); og.addColorStop(1, T.outer[2]);
