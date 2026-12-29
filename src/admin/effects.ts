@@ -19,7 +19,7 @@ export async function effectsTab(main: HTMLElement, backend: Backend, esc: Esc) 
     <td>${e.machine_id ? `${num.get(e.machine_id) ?? '?'}番台` : '全台'}</td>
     <td class="l">${esc(slotLabel(e.model, e.slot))}</td>
     <td>${e.media_type === 'video' ? '動画' : '画像'}</td>
-    <td class="l note">${EFFECT_SLOTS[e.model]?.find(x => x.key === e.slot)?.game ? (e.settings.timing === 'stop' ? '全リール停止後に再生' : 'レバーオン時に再生') : e.settings.mode === 'before' ? '元の演出の前に再生' : '差し替え'}${e.settings.caption ? ` / 文字「${esc(e.settings.caption)}」` : ''}</td>
+    <td class="l note">${EFFECT_SLOTS[e.model]?.find(x => x.key === e.slot)?.game ? (e.settings.timing === 'stop' ? '全リール停止後に再生' : 'レバーオン時に再生') : e.settings.mode === 'before' ? '元の演出の前に再生' : '差し替え'}${e.settings.scope === 'cabinet' ? (e.settings.showSlot ? ' / 台全体・スロット表示' : ' / 台全体') : ''}${e.settings.caption ? ` / 文字「${esc(e.settings.caption)}」` : ''}</td>
     <td><input type="checkbox" class="en" ${e.enabled ? 'checked' : ''}></td>
     <td class="l"><button class="ed">編集</button> <button class="danger del">削除</button></td></tr>`;
   main.innerHTML = `
@@ -117,6 +117,7 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
           <select class="mode"><option value="replace">元の演出の代わりに再生（差し替え）</option><option value="before">再生したあと元の演出も行う</option></select></label>
         <label class="fx-row">表示範囲
           <select class="scope"><option value="lcd">液晶だけ</option><option value="cabinet">台全体</option></select></label>
+        <label class="fx-row fx-slotrow"><input class="showslot" type="checkbox"> スロット（リールと操作パネル）を表示する <span class="note slotnote"></span></label>
         <label class="fx-row">収め方
           <select class="fit"><option value="cover">画面いっぱい（はみ出しは切る）</option><option value="contain">全体を表示（余白は黒）</option></select></label>
         ${isV ? '<label class="fx-row">音量 <input class="vol" type="range" min="0" max="1" step="0.05"> <span class="volv"></span></label>' : '<label class="fx-row">表示時間 <input class="dur2" type="number" min="0.3" max="30" step="0.1" style="width:80px"> 秒</label>'}
@@ -139,19 +140,26 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
   });
   $<HTMLSelectElement>('.mode').value = st.mode ?? 'replace';
   const tm = $o<HTMLSelectElement>('.timing');
-  if (tm) {
-    tm.value = st.timing ?? 'lever';
-    const sync = () => { const lv = tm.value === 'lever'; const sc = $<HTMLSelectElement>('.scope'); if (lv) sc.value = 'lcd'; sc.disabled = lv; $('.fx-mock').classList.toggle('cab', sc.value === 'cabinet'); };
-    tm.addEventListener('change', sync); sync();
-  }
+  if (tm) tm.value = st.timing ?? 'lever';
   $<HTMLSelectElement>('.scope').value = st.scope ?? 'lcd';
+  $<HTMLInputElement>('.showslot').checked = !!st.showSlot;
+  // 台全体のときだけ「スロットを表示」を選べる。レバーオン時に台全体なら目押しのため必ず表示
+  const sync = () => {
+    const cab = $<HTMLSelectElement>('.scope').value === 'cabinet', lv = tm?.value === 'lever';
+    const ss = $<HTMLInputElement>('.showslot');
+    $('.fx-slotrow').hidden = !cab;
+    if (cab && lv) ss.checked = true;
+    ss.disabled = cab && lv;
+    $('.slotnote').textContent = cab && lv ? '（レバーオン時は目押しのため必ず表示）' : '';
+    $('.fx-mock').classList.toggle('cab', cab);
+  };
+  tm?.addEventListener('change', sync); $('.scope').addEventListener('change', sync); sync();
   $<HTMLSelectElement>('.fit').value = st.fit ?? 'cover';
   $<HTMLInputElement>('.fade').value = String(st.fadeIn ?? 0.25);
   $<HTMLInputElement>('.skip').checked = st.skip !== false;
   $<HTMLInputElement>('.cap').value = st.caption ?? '';
   $<HTMLInputElement>('.capc').value = st.captionColor ?? '#ffffff';
   $<HTMLInputElement>('.en').checked = e.enabled;
-  $('.scope').addEventListener('change', () => $('.fx-mock').classList.toggle('cab', $<HTMLSelectElement>('.scope').value === 'cabinet'));
 
   if (isV) {
     const v = $<HTMLVideoElement>('.fx-src video');
@@ -182,6 +190,7 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
     mode: $<HTMLSelectElement>('.mode').value as EffectSettings['mode'],
     ...(tm ? { timing: tm.value as EffectSettings['timing'] } : {}),
     scope: $<HTMLSelectElement>('.scope').value as EffectSettings['scope'],
+    showSlot: $<HTMLSelectElement>('.scope').value === 'cabinet' && $<HTMLInputElement>('.showslot').checked,
     fit: $<HTMLSelectElement>('.fit').value as EffectSettings['fit'],
     fadeIn: Math.max(0, Math.min(2, Number($<HTMLInputElement>('.fade').value) || 0)),
     skip: $<HTMLInputElement>('.skip').checked,
@@ -200,7 +209,7 @@ function openEditor(main: HTMLElement, backend: Backend, esc: Esc, e: Omit<Effec
     pv?.stop(); $o<HTMLVideoElement>('.fx-src video')?.pause();
     const s = collect();
     const host = s.scope === 'cabinet' ? $('.fx-mock') : $('.fx-mock-lcd');
-    const h = playMedia(host, url, e.media_type, s, { preview: true });
+    const h = playMedia(host, url, e.media_type, s, { preview: true, holes: s.scope === 'cabinet' && s.showSlot ? ['.fx-mock-reels'] : undefined });
     pv = h; void h.done.then(() => { if (pv === h) pv = null; });
   });
   $('.pvs').addEventListener('click', () => { pv?.stop(); pv = null; });

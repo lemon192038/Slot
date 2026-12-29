@@ -6,7 +6,7 @@ import { gameSlotKey } from './effect-slots.ts';
 export { EFFECT_SLOTS, slotKey, gameSlotKey, type EffectSlot } from './effect-slots.ts';
 
 /** 再生（管理画面のプレビューと共通）。終了・スキップで resolve */
-export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean; noSpace?: boolean; underReels?: boolean } = {}): { done: Promise<void>; stop: () => void } {
+export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean; noSpace?: boolean; underReels?: boolean; holes?: string[] } = {}): { done: Promise<void>; stop: () => void } {
   const wrap = document.createElement('div');
   wrap.className = 'fx-ovr' + (st.fit === 'contain' ? ' contain' : '');
   const fade = Math.max(0, Math.min(2, st.fadeIn ?? 0.25));
@@ -31,6 +31,27 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
   // リール回転中の演出はリール窓の下に置く（目押しできるように）
   const rw = opts.underReels ? host.querySelector('.reel-window') : null;
   if (rw) { wrap.classList.add('under'); host.insertBefore(wrap, rw); } else host.appendChild(wrap);
+  // 台全体に出すときに「スロットを表示」なら、リールと操作パネルの部分をくり抜いて見せる（そこは押せる）
+  let ro: ResizeObserver | null = null;
+  if (opts.holes?.length) {
+    const els = opts.holes.map(q => host.querySelector<HTMLElement>(q)).filter((x): x is HTMLElement => !!x);
+    const cut = () => {
+      const hb = host.getBoundingClientRect();
+      if (!hb.width) return;
+      const sx = host.offsetWidth / hb.width, sy = host.offsetHeight / hb.height;   // 拡大縮小表示の補正
+      const W = host.offsetWidth, H = host.offsetHeight;
+      let d = `M0 0H${W}V${H}H0Z`;
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        const x = (r.left - hb.left) * sx, y = (r.top - hb.top) * sy, w = r.width * sx, h = r.height * sy;
+        d += `M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}v${h.toFixed(1)}h${(-w).toFixed(1)}Z`;
+      }
+      wrap.style.clipPath = `path(evenodd, "${d}")`;
+      (wrap.style as CSSStyleDeclaration & { webkitClipPath?: string }).webkitClipPath = wrap.style.clipPath;
+    };
+    cut(); ro = new ResizeObserver(cut); ro.observe(host);
+    wrap.classList.add('holed');
+  }
   requestAnimationFrame(() => wrap.classList.add('on'));
 
   let finish!: () => void;
@@ -41,6 +62,7 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
     if (ended) return; ended = true;
     timers.forEach(t => clearTimeout(t));
     window.removeEventListener('keydown', onKey, true);
+    ro?.disconnect();
     if (el instanceof HTMLVideoElement) el.pause();
     wrap.classList.remove('on'); wrap.classList.add('off');
     setTimeout(() => { wrap.remove(); finish(); }, fade * 1000 + 30);
@@ -69,6 +91,9 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
   return { done, stop: end };
 }
 
+/** 「スロットを表示」でくり抜く部分（リール・操作パネル） */
+export const SLOT_PARTS = ['.reel-window, .reel-frame', '.controls'];
+
 /** 台ごとの差し替え演出 */
 export class EffectOverrides {
   private map = new Map<string, EffectOverride>();
@@ -95,7 +120,7 @@ export class EffectOverrides {
   private gameKey: string | null = null;
   private leverFx: { stop: () => void } | null = null;
   /** レバーオン時: このゲームの演出ポイントを決め、タイミングが「レバーオン時」なら液晶で再生（待たずにリールは回る） */
-  beginGame(st: unknown, mode: string, lcdHost: HTMLElement) {
+  beginGame(st: unknown, mode: string, lcdHost: HTMLElement, cabHost?: HTMLElement) {
     this.leverFx?.stop(); this.leverFx = null;
     const k = gameSlotKey(this.model, (st ?? {}) as Record<string, unknown>, mode);
     this.gameKey = k;
@@ -105,7 +130,11 @@ export class EffectOverrides {
       let url = this.urls.get(e.id);
       try { if (!url) { url = await this.backend.mediaUrl(e.media_url); this.urls.set(e.id, url); } } catch { return; }
       if (this.gameKey !== k) return;
-      const h = playMedia(lcdHost, url, e.media_type, { ...e.settings, scope: 'lcd' }, { noSpace: true, underReels: true });
+      // リール回転中: 液晶ならリール窓の下、台全体ならスロット部分をくり抜いて表示（どちらも目押しできる）
+      const full = e.settings.scope === 'cabinet' && !!cabHost;
+      const h = full
+        ? playMedia(cabHost!, url, e.media_type, e.settings, { noSpace: true, holes: SLOT_PARTS })
+        : playMedia(lcdHost, url, e.media_type, { ...e.settings, scope: 'lcd' }, { noSpace: true, underReels: true });
       this.leverFx = h; void h.done.then(() => { if (this.leverFx === h) this.leverFx = null; });
     })();
   }
@@ -126,7 +155,8 @@ export class EffectOverrides {
     try { if (!url) { url = await this.backend.mediaUrl(e.media_url); this.urls.set(e.id, url); } } catch { return false; }
     const vol = e.media_type === 'video' && (e.settings.volume ?? 1) > 0;
     if (vol) sound.duck(true);
-    try { await playMedia(e.settings.scope === 'cabinet' ? cabHost : lcdHost, url, e.media_type, e.settings).done; }
+    const full = e.settings.scope === 'cabinet';
+    try { await playMedia(full ? cabHost : lcdHost, url, e.media_type, e.settings, full && e.settings.showSlot ? { holes: SLOT_PARTS } : {}).done; }
     finally { if (vol) sound.duck(false); }
     return (e.settings.mode ?? 'replace') === 'replace';
   }
