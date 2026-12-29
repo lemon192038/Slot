@@ -1,16 +1,21 @@
 // 台レイアウト: 管理画面でドラッグ調整した部品（リール・レバー・ボタン等）の位置と大きさを適用する
 // 位置と大きさは CSS の個別プロパティ translate / scale で重ねるので、既存の transform やアニメーションとは干渉しない
 import type { Backend, CabinetLayout, PartLayout } from '../backend/types.ts';
+import { ReelView, REELS_W } from './reels.ts';
+import { CELL_W, CELL_H } from './symbols.ts';
 
 /** 遊技画面に使える高さ（レイアウト編集中は上の編集バーの分を除く） */
 export const availH = () => window.innerHeight - (document.body.classList.contains('layout-edit') ? (document.querySelector<HTMLElement>('.lay-bar')?.offsetHeight ?? 56) : 0);
 
 export type Variant = 'wide' | 'tall';
-export interface LayoutPart { key: string; label: string; sel: string }
+/** reel: リール1〜3（1枚のキャンバスに描くので、DOM ではなく描画側で位置・大きさを変える。単位はリール画面の内部座標） */
+export interface LayoutPart { key: string; label: string; sel: string; reel?: number }
+const REEL = (n: number): LayoutPart => ({ key: `reel${n + 1}`, label: `リール${n + 1}`, sel: '.reels', reel: n });
 
 const STOPS = (n: number) => ({ key: `stop${n + 1}`, label: `ストップ${n + 1}`, sel: `.stops .btn-stop[data-i="${n}"]` });
 const COMMON = (reels: string, lcd: string): LayoutPart[] => [
-  { key: 'reels', label: 'リール', sel: reels },
+  { key: 'reels', label: 'リール（3つまとめて）', sel: reels },
+  REEL(0), REEL(1), REEL(2),
   { key: 'lcd', label: '液晶', sel: lcd },
   { key: 'lever', label: 'レバー', sel: '.btn-lever' },
   { key: 'bet', label: 'MAX BET', sel: '.btn-bet' },
@@ -38,6 +43,11 @@ export function applyLayout(root: ParentNode, model: string, layout: CabinetLayo
     const el = root.querySelector<HTMLElement>(p.sel);
     if (!el) continue;
     const l = layout[v]?.[p.key];
+    if (p.reel !== undefined) {
+      const rv = (el as HTMLElement & { __rv?: ReelView }).__rv;
+      if (rv) rv.tf[p.reel] = l ? { ...l } : { x: 0, y: 0, s: 1 };
+      continue;
+    }
     el.style.translate = l && (l.x || l.y) ? `${l.x}px ${l.y}px` : '';
     el.style.scale = l && l.s !== 1 ? String(l.s) : '';
   }
@@ -106,8 +116,17 @@ export class LayoutEditor {
   }
   private el(p: LayoutPart) { return this.root.querySelector<HTMLElement>(p.sel); }
 
+  /** 部品の画面上の矩形（リール1〜3はキャンバス内の位置から計算） */
+  private rectOf(p: LayoutPart, el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    if (p.reel === undefined) return { left: r.left, top: r.top, width: r.width, height: r.height };
+    const k = r.width / REELS_W, t = this.get(p.key), o = ReelView.center(p.reel);
+    const w = CELL_W * t.s * k, h = CELL_H * 3 * t.s * k;
+    return { left: r.left + (o.x + t.x) * k - w / 2, top: r.top + (o.y + t.y) * k - h / 2, width: w, height: h };
+  }
   /** 画面上の 1px が部品の translate で何 px か（親の拡大縮小と自身の scale を考慮） */
-  private unit(el: HTMLElement, s: number) {
+  private unit(el: HTMLElement, s: number, p?: LayoutPart) {
+    if (p?.reel !== undefined) return el.getBoundingClientRect().width / REELS_W || 1;
     const w = el.getBoundingClientRect().width;
     return el.offsetWidth && w ? w / (el.offsetWidth * s) : 1;
   }
@@ -116,7 +135,7 @@ export class LayoutEditor {
     for (const p of this.parts()) {
       const b = this.boxes.get(p.key)!, el = this.el(p);
       if (!el || !el.offsetParent) { b.style.display = 'none'; continue; }
-      const r = el.getBoundingClientRect();
+      const r = this.rectOf(p, el);
       b.style.display = '';
       b.style.left = `${r.left}px`; b.style.top = `${r.top}px`; b.style.width = `${r.width}px`; b.style.height = `${r.height}px`;
       b.classList.toggle('on', this.sel === p.key);
@@ -128,9 +147,9 @@ export class LayoutEditor {
     const el = this.el(p); if (!el) return;
     this.sel = p.key; this.renderBar();
     const start = this.get(p.key);
-    const k = this.unit(el, start.s);
+    const k = this.unit(el, start.s, p);
     const scaling = (e.target as HTMLElement).classList.contains('lay-h');
-    const r = el.getBoundingClientRect();
+    const r = this.rectOf(p, el);
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const d0 = Math.max(8, Math.hypot(e.clientX - cx, e.clientY - cy));
     const x0 = e.clientX, y0 = e.clientY;

@@ -799,7 +799,7 @@ export class MachineScreen {
         if (this.presses.some(p => p.reel === i)) continue;
         const n = o.indexOf(i) + 1, next = n === this.presses.length + 1;
         const x = GAP + i * (CELL_W + GAP) + CELL_W / 2, y = PAD_Y + 30;
-        c.save();
+        c.save(); this.reels.applyTf(c, i);
         c.fillStyle = next ? '#1a8cff' : 'rgba(255,255,255,0.92)'; c.shadowColor = next ? '#4ac0ff' : '#000'; c.shadowBlur = next ? 18 + 6 * Math.sin(now / 120) : 6;
         c.beginPath(); c.arc(x, y, 26, 0, Math.PI * 2); c.fill();
         c.shadowBlur = 0; c.lineWidth = 3; c.strokeStyle = next ? '#fff' : '#1a8cff'; c.stroke();
@@ -810,7 +810,10 @@ export class MachineScreen {
     }
     if (!ci) return;
     // サークル出現時: リール前面（上・中段）を暗くして狙い所を強調
-    if (!this.circleShown && this.phase !== 'idle') { c.fillStyle = 'rgba(0,0,0,0.42)'; c.fillRect(0, PAD_Y, REELS_W, CELL_H * 2); }
+    if (!this.circleShown && this.phase !== 'idle') {
+      c.fillStyle = 'rgba(0,0,0,0.42)';
+      for (let i = 0; i < 3; i++) { c.save(); this.reels.applyTf(c, i); c.fillRect(GAP + i * (CELL_W + GAP), PAD_Y, CELL_W, CELL_H * 2); c.restore(); }
+    }
     for (const cell of ci.cells) {
       const reel = Math.floor(cell / 2), row = cell % 2;
       const x = GAP + reel * (CELL_W + GAP) + CELL_W / 2, y = PAD_Y + row * CELL_H + CELL_H / 2;
@@ -819,7 +822,7 @@ export class MachineScreen {
       // 緑=基本 / 赤=高期待 / 迷彩（虹）=プレミアム
       const col = seven ? '#ffd23f' : premium ? `hsl(${(now / 4 + cell * 60) % 360},100%,60%)` : ci.red ? '#ff2a2a' : '#2aff7a';
       const pulse = 1 + 0.06 * Math.sin(now / 120 + cell);
-      c.save();
+      c.save(); this.reels.applyTf(c, reel);
       c.translate(x, y); c.scale(pulse, pulse);
       c.strokeStyle = col; c.lineWidth = 5; c.shadowColor = col; c.shadowBlur = 14;
       c.setLineDash([14, 9]); c.lineDashOffset = -now / 30;
@@ -828,7 +831,7 @@ export class MachineScreen {
       c.beginPath(); c.moveTo(-62, 0); c.lineTo(-38, 0); c.moveTo(62, 0); c.lineTo(38, 0); c.moveTo(0, -62); c.lineTo(0, -38); c.moveTo(0, 62); c.lineTo(0, 38); c.stroke();
       c.restore();
       if (hit || seven) {
-        c.save(); c.translate(x, y);
+        c.save(); this.reels.applyTf(c, reel); c.translate(x, y);
         c.fillStyle = 'rgba(20,10,0,0.85)'; c.beginPath(); c.arc(0, 0, 16, 0, Math.PI * 2); c.fill();
         c.strokeStyle = seven ? '#ffd23f' : '#ffcf80'; c.lineWidth = 3;
         for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; c.beginPath(); c.moveTo(Math.cos(a) * 16, Math.sin(a) * 16); c.lineTo(Math.cos(a) * 34, Math.sin(a) * 34); c.stroke(); }

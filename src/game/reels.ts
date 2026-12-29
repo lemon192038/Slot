@@ -41,6 +41,7 @@ export class ReelView {
     canvas.height = Math.round(REELS_H * scale);
     this.ctx = canvas.getContext('2d')!;
     this.ctx.scale(scale, scale);
+    (canvas as HTMLCanvasElement & { __rv?: ReelView }).__rv = this;
     this.sprites = buildSprites(scale, theme.skin);
     this.mod = theme.set.mod;
     this.speed = theme.set.len * 80 / 60 / 1000;
@@ -129,6 +130,22 @@ export class ReelView {
     return null;
   }
 
+  /** リール1〜3それぞれの位置・大きさ（管理画面の台レイアウト。単位はリール画面の内部座標） */
+  tf: { x: number; y: number; s: number }[] = [{ x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }, { x: 0, y: 0, s: 1 }];
+  /** リール i の中心（調整前） */
+  static center(i: number) { return { x: GAP + i * (CELL_W + GAP) + CELL_W / 2, y: PAD_Y + CELL_H * 1.5 }; }
+  /** キャンバスにリール i の位置・大きさを掛ける（オーバーレイ描画も同じ座標で描ける） */
+  applyTf(c: CanvasRenderingContext2D, i: number) {
+    const t = this.tf[i]; if (!t || (!t.x && !t.y && t.s === 1)) return;
+    const o = ReelView.center(i);
+    c.translate(o.x + t.x, o.y + t.y); c.scale(t.s, t.s); c.translate(-o.x, -o.y);
+  }
+  /** リール i 上の点を調整後の座標へ */
+  point(i: number, x: number, y: number) {
+    const t = this.tf[i] ?? { x: 0, y: 0, s: 1 }, o = ReelView.center(i);
+    return { x: o.x + t.x + (x - o.x) * t.s, y: o.y + t.y + (y - o.y) * t.s };
+  }
+
   render(now: number) {
     this.update(now);
     const c = this.ctx;
@@ -141,6 +158,8 @@ export class ReelView {
     for (let i = 0; i < 3; i++) {
       const r = this.reels[i];
       const x = GAP + i * (CELL_W + GAP), y = PAD_Y;
+      c.save();
+      this.applyTf(c, i);
       c.save();
       c.beginPath(); c.rect(x, y, CELL_W, CELL_H * 3); c.clip();
       // 背景（バックライト）
@@ -172,6 +191,7 @@ export class ReelView {
       // 枠
       c.strokeStyle = T.frame; c.lineWidth = T.frameW;
       c.strokeRect(x - 1, y - 1, CELL_W + 2, CELL_H * 3 + 2);
+      c.restore();
     }
     // 入賞ライン
     if (this.wins.length) {
@@ -184,9 +204,11 @@ export class ReelView {
         c.shadowColor = w.color; c.shadowBlur = 18;
         c.beginPath();
         ln.forEach((row, i) => {
-          const px = GAP + i * (CELL_W + GAP) + CELL_W / 2, py = PAD_Y + row * CELL_H + CELL_H / 2;
-          i ? c.lineTo(px, py) : c.moveTo(px - CELL_W / 2 - GAP / 2, py);
-          if (i === 2) c.lineTo(px + CELL_W / 2 + GAP / 2, py);
+          const cx = GAP + i * (CELL_W + GAP) + CELL_W / 2, cy = PAD_Y + row * CELL_H + CELL_H / 2;
+          const p = this.point(i, cx, cy);
+          if (i === 0) { const a = this.point(0, cx - CELL_W / 2 - GAP / 2, cy); c.moveTo(a.x, a.y); }
+          c.lineTo(p.x, p.y);
+          if (i === 2) { const b = this.point(2, cx + CELL_W / 2 + GAP / 2, cy); c.lineTo(b.x, b.y); }
         });
         c.stroke(); c.restore();
       }
