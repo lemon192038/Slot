@@ -16,7 +16,7 @@ import '../styles/gun.css';
 const WAIT_MS = 4100;
 export const CAB_W = 860, CAB_H = 1440;
 /** 横長画面（iPad横・PC）用: 液晶とリールを大きく見せるワイド筐体 */
-export const WIDE_W = 1500, WIDE_H = 1010;
+export const WIDE_W = 1500, WIDE_H = 1200;
 const CHAIN = ['AT', 'SC', 'LAC', 'SP', 'PB', 'UAT'];
 const WIN_COLOR: Record<WinId, string> = {
   BL: '#ffd84a', RP: '#4cf', CR: '#3f6', CH_CORNER: '#f46', CH_CENTER: '#f46', CHANCE: '#fa3', BIG: '#f33', REG: '#39f',
