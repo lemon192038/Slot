@@ -598,3 +598,18 @@
 /* ワイド: 液晶の下（リールの左右）は筐体パネル風に */
 .m-gun .cabinet.wide .screen { background: linear-gradient(180deg, #000 0 52%, #10140c 58%, #1c2416 80%, #0b0e08 100%); }
 .m-gun .cabinet.wide .screen::after { content: ''; position: absolute; left: 0; right: 0; top: 52%; height: 3px; background: linear-gradient(90deg, transparent, var(--lc, #ff8a1f), transparent); opacity: .6; pointer-events: none; }
+
+/* ===== ライフルとバレット（弾数）表示を外し、その分を画面に ===== */
+.m-gun .rifle, .m-gun .bullet-box { display: none; }
+.m-gun .cab-main { padding: 0 14px; }
+.m-gun .cab-main::before { left: 6px; right: 6px; }
+/* バレットランプ・トロフィー・示唆アイテムは画面左下（リールの横）に小さく重ねる */
+.m-gun .side-l { position: absolute; left: 24px; bottom: 60px; width: auto; padding: 0; gap: 8px; z-index: 4; pointer-events: none; }
+.m-gun .screen { flex: 1; }
+.m-gun .cabinet.wide .cab-main { padding: 0 14px; }
+.m-gun .cabinet.wide .cab-main::before { left: 6px; right: 6px; }
+.m-gun .cabinet.wide .screen { flex: 1; width: auto; }
+.m-gun .cabinet.wide .side-l { left: 40px; bottom: 90px; width: auto; padding: 0; gap: 18px; }
+/* 「撃ち抜け!」「銃を引け!」は画面タップで撃てる */
+.m-gun .pull-fx.show { pointer-events: auto; cursor: pointer; }
+.m-gun .at-menu { cursor: pointer; }

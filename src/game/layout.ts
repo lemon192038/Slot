@@ -28,8 +28,7 @@ const COMMON = (reels: string, lcd: string): LayoutPart[] => [
 /** 機種ごとの調整できる部品 */
 export const LAYOUT_PARTS: Record<string, LayoutPart[]> = {
   gun: [...COMMON('.reel-window', '.lcd'),
-    { key: 'push', label: 'PUSHボタン', sel: '.btn-push' },
-    { key: 'rifle', label: 'ライフル', sel: '.rifle' }],
+    { key: 'push', label: 'PUSHボタン', sel: '.btn-push' }],
   v1: COMMON('.reel-frame', '.lcd-frame'),
   v2: [...COMMON('.reel-window', '.lcd-frame'), { key: 'push', label: 'PUSHボタン', sel: '.btn-push' }],
 };
