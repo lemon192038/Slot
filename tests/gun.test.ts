@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, SC_COIN_PER, PB_NEED, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
+  initialState, applyStops, lever, AIM_HIT, AIM_SEVEN, AIM_AVOID, AIM_AVOID_NAVI, AIM_FREE_BELL, SC_COIN_PER, SC_MIN_COIN, SC_FREQ, PB_NEED, AT_BASE, UAT_BASE, CZ_GAMES, EP_GAMES, AT_CEIL, CZ_CEIL_SHORT, BULLET_MAX,
   THE_END_HOLES, BLADE_CEIL, drawGoal, type Decision, type MState,
 } from '../supabase/functions/_shared/core/gun.ts';
 import { evaluate, resolveStops, circleResult, targetsFor, PUSH_BELL, IRON_REELS, decideStop, targetsAt } from '../supabase/functions/_shared/core/index.ts';
@@ -384,7 +384,7 @@ describe('IRON SIGHT 目押し・ナビ', () => {
     expect(r0).toMatchObject({ win: false, skill: true });
     const won = applyStops(st, j, hit, zero);
     const real = circleResult(hit, j.circles!.cells, IRON_REELS);
-    expect(won.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true, reward: 'COIN', n: (real.hits.length + real.sevens.length) * SC_COIN_PER });
+    expect(won.events.find(e => e.t === 'SC_END')).toMatchObject({ win: true, reward: 'COIN', n: SC_MIN_COIN + (real.hits.length + real.sevens.length - 1) * SC_COIN_PER });
     const lost = applyStops(st, j, miss, zero);
     expect(lost.events.find(e => e.t === 'SC_END')).toMatchObject({ win: false });
   });
@@ -457,7 +457,7 @@ describe('IRON SIGHT 特殊モード（GGO相当）', () => {
     }
     expect(at).toBeGreaterThan(120); expect(at).toBeLessThan(280);
   });
-  it('スナイプ: AT中は常に高確（弱レア役でターゲットチャンス約50%）', () => {
+  it('スナイプ: AT中は常に高確（弱レア役でターゲットチャンス 50%×SC_FREQ）', () => {
     let sc = 0, n = 0;
     for (let i = 0; i < 40000; i++) {
       const st = base({ mode: 'AT', remain: 100, scAt: 999, ggo: 'SNIPE', ggoInit: true });
@@ -465,7 +465,7 @@ describe('IRON SIGHT 特殊モード（GGO相当）', () => {
       if (!['CH_W', 'CR'].includes(d.role)) continue;
       n++; if (d.acts.some(a => a.t === 'SC')) sc++;
     }
-    expect(sc / n).toBeGreaterThan(0.4);
+    expect(sc / n).toBeGreaterThan(0.5 * SC_FREQ - 0.06);   // 高確でない時（10.2%×SC_FREQ）より明らかに高い
   });
   it('リーパー: AT中1戦目は強敵、勝てば上位CZ権利', () => {
     const st = base({ mode: 'AT', remain: 100, ggo: 'REAPER', ggoInit: true });

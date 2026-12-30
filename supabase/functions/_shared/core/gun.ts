@@ -50,6 +50,10 @@ export const SC_GAMES = 5;
 /** ターゲットチャンス（目押しのみで決まる）: ジャッジGのサークル上限、命中1発あたりの上乗せ、全弾命中（上限数）で特化ゾーン */
 export const SC_MAX_CIRCLES = 4;
 export const SC_COIN_PER = 10;
+/** ターゲットチャンス勝利時の上乗せは最低この枚数（1発目で100枚、2発目以降は1発ごとに SC_COIN_PER 枚追加） */
+export const SC_MIN_COIN = 100;
+/** 上乗せ最低100枚に合わせたターゲットチャンス突入頻度の調整（レア役当選率の倍率・規定ゲーム数の倍率） */
+export const SC_FREQ = 0.4, SC_CEIL_MUL = 2.4;
 /** 赤サークルに7を止めたときの上乗せ */
 export const SC_SEVEN_COIN = 60;
 /** ターゲットチャンスの目押し許容（押し位置の図柄のまま＝ビタ押し） */
@@ -373,7 +377,7 @@ export function lever(st: MState, setting: number, rng: Rng): Decision {
     }
   } else if (mode === 'AT') {
     const hi = st.atHigh > 0 || st.ggo === 'SNIPE';   // スナイプモードはAT中ずっと高確
-    const scP = strong ? (hi ? 1 : 0.66) : weak ? (hi ? 0.5 : 0.102) : 0;
+    const scP = (strong ? (hi ? 1 : 0.66) : weak ? (hi ? 0.5 : 0.102) : 0) * SC_FREQ;
     if (atFreeze) acts.push({ t: 'SP', kind: 'SA' });
     else if (rng() < scP) acts.push({ t: 'SC', why: 'レア役' });
     else if (st.atG + 1 >= st.scAt) acts.push({ t: 'SC', why: 'ゲーム数' });
@@ -478,10 +482,9 @@ const TROPHIES: ['bronze' | 'silver' | 'gold' | 'bolt' | 'rainbow', number][] = 
 /** ターゲットチャンスのジャッジ: 実際の着地を含むポイントで勝敗、7着地なら特化ゾーン */
 function scJudge(r: Extract<Act, { t: 'SC_RESULT' }>, landed: number, sev: boolean, circles = 0) {
   if (r.skill) {
-    // 目押しのみ: 1発でも止めれば勝利。バレット命中数×SC_COIN_PER枚＋赤サークルの7で SC_SEVEN_COIN 枚
+    // 目押しのみ: 1発でも止めれば勝利。最低 SC_MIN_COIN 枚、2発目以降は1発ごとに SC_COIN_PER 枚、赤サークルの7で SC_SEVEN_COIN 枚追加
     void circles;
-    const bt = landed - (sev ? 1 : 0);
-    return { ...r, win: landed > 0, reward: 'COIN' as const, n: bt * SC_COIN_PER + (sev ? SC_SEVEN_COIN : 0), kill: landed >= 2 };
+    return { ...r, win: landed > 0, reward: 'COIN' as const, n: landed > 0 ? SC_MIN_COIN + (landed - 1) * SC_COIN_PER + (sev ? SC_SEVEN_COIN : 0) : 0, kill: landed >= 2 };
   }
   if (r.u === undefined) return r;
   const win = r.win || landed > 0;
@@ -522,7 +525,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
   const startAT = (why: string, fresh: boolean) => {
     s.mode = 'AT';
     s.remain = Math.max(0, s.remain) + AT_BASE + pick(rng, [[0, 70], [20, 20], [50, 8], [100, 2]]);
-    s.atG = 0; s.scFirst = fresh || s.scFirst; s.scAt = s.scStock > 0 ? 3 : pick(rng, s.scFirst ? [[40, 30], [60, 35], [80, 35]] : [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
+    s.atG = 0; s.scFirst = fresh || s.scFirst; s.scAt = s.scStock > 0 ? 3 : SC_CEIL_MUL * pick(rng, s.scFirst ? [[40, 30], [60, 35], [80, 35]] : [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
     s.atHigh = rng() < 0.25 ? 20 : 0; s.setWins = 0; s.sets++;
     if (fresh) {
       s.sinceHit = 0; s.czReal = 0; s.lcdG = 0; s.czGoal = 0; s.pullback = 0; s.high = 0; s.shortCeil = false;
@@ -673,7 +676,7 @@ export function applyStops(st0: MState, d0: Decision, stops: number[], rng: Rng,
       const r0 = has('SC_RESULT');
       const r = r0 && scJudge(r0, landed, circ.sevens.length > 0, d.circles?.cells.length ?? 0);
       if (s.scLeft <= 0 && r) {
-        s.atG = 0; s.scAt = s.scStock > 0 ? 3 : pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
+        s.atG = 0; s.scAt = s.scStock > 0 ? 3 : SC_CEIL_MUL * pick(rng, [[40, 10], [60, 15], [80, 20], [100, 20], [120, 20], [140, 15]]);
         s.mode = 'AT';
         if (r.win) {
           // 目押しのジャッジは2発以上の命中で「撃破」（上位CZ権利の勝利数に数える）
