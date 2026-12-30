@@ -613,3 +613,6 @@
 /* 「撃ち抜け!」「銃を引け!」は画面タップで撃てる */
 .m-gun .pull-fx.show { pointer-events: auto; cursor: pointer; }
 .m-gun .at-menu { cursor: pointer; }
+/* リール全体の枠（外枠・光るリング・背景）をなくし、3つのリールだけを見せる */
+.m-gun .reel-window, .m-gun .cabinet .reel-window, .m-gun .cabinet[data-lamp] .reel-window { box-shadow: none !important; animation: none !important; background: none !important; border: 0 !important; border-radius: 0; }
+.m-gun .reels { border-radius: 0; }

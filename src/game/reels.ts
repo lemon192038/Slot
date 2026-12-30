@@ -14,6 +14,8 @@ interface Reel { p: number; state: RState; t0: number; rem: number; target: numb
 export type FlashKind = 'none' | 'blink' | 'rainbow' | 'dark' | 'gold' | 'flow' | 'sweep' | 'strobe' | 'green' | 'white';
 
 export interface ReelTheme {
+  /** bare: リール全体の枠（外側の背景・左右の有効ランプ）を描かない */
+  bare?: boolean;
   outer: [string, string, string]; cell: [string, string, string]; shade: [string, string]; frame: string; frameW: number; lamp: string;
   skin: Skin;
   set: ReelSet;
@@ -21,7 +23,7 @@ export interface ReelTheme {
 export const THEMES: Record<'neon' | 'pastel' | 'iron', ReelTheme> = {
   neon: { outer: ['#05060c', '#05060c', '#05060c'], cell: ['#d9dde6', '#ffffff', '#d9dde6'], shade: ['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.6)'], frame: 'rgba(180,200,255,0.35)', frameW: 2, lamp: 'rgba(255,220,120,0.8)', skin: 'astral', set: ASTRAL_REELS },
   pastel: { outer: ['#ffd1e6', '#fff0f7', '#ffd1e6'], cell: ['#f3dbe8', '#fffafd', '#f3dbe8'], shade: ['rgba(120,40,90,0.4)', 'rgba(120,40,90,0.45)'], frame: '#ff9cc8', frameW: 3, lamp: '#ff5fa2', skin: 'astral', set: ASTRAL_REELS },
-  iron: { outer: ['rgba(10,12,10,0.35)', 'rgba(10,12,10,0.15)', 'rgba(10,12,10,0.35)'], cell: ['#d8d4c8', '#fbf8ef', '#d8d4c8'], shade: ['rgba(20,15,5,0.55)', 'rgba(20,15,5,0.6)'], frame: '#c98a2b', frameW: 2, lamp: '#ff9a1f', skin: 'iron', set: IRON_REELS },
+  iron: { outer: ['rgba(10,12,10,0.35)', 'rgba(10,12,10,0.15)', 'rgba(10,12,10,0.35)'], cell: ['#d8d4c8', '#fbf8ef', '#d8d4c8'], shade: ['rgba(20,15,5,0.55)', 'rgba(20,15,5,0.6)'], frame: '#c98a2b', frameW: 2, lamp: '#ff9a1f', skin: 'iron', set: IRON_REELS, bare: true },
 };
 
 export class ReelView {
@@ -175,6 +177,15 @@ export class ReelView {
     const o = ReelView.center(i);
     c.translate(o.x + t.x, o.y + t.y); c.scale(t.s * (t.sx ?? 1), t.s * (t.sy ?? 1)); c.translate(-o.x, -o.y);
   }
+  /** 3つのリールそれぞれの画面上の矩形（演出でリール部分だけくり抜く時に使う） */
+  reelRects() {
+    const r = this.canvas.getBoundingClientRect(), k = r.width / REELS_W;
+    return [0, 1, 2].map(i => {
+      const t = this.tf[i], o = ReelView.center(i);
+      const w = CELL_W * t.s * (t.sx ?? 1) * k, h = CELL_H * 3 * t.s * (t.sy ?? 1) * k;
+      return { left: r.left + (o.x + t.x) * k - w / 2, top: r.top + (o.y + t.y) * k - h / 2, width: w, height: h };
+    });
+  }
   /** リール i 上の点を調整後の座標へ */
   point(i: number, x: number, y: number) {
     const t = this.tf[i] ?? { x: 0, y: 0, s: 1 }, o = ReelView.center(i);
@@ -190,7 +201,7 @@ export class ReelView {
     const T = this.theme;
     og.addColorStop(0, T.outer[0]); og.addColorStop(0.5, T.outer[1]); og.addColorStop(1, T.outer[2]);
     c.fillStyle = og;
-    c.fillRect(0, 0, REELS_W, REELS_H);
+    if (!T.bare) c.fillRect(0, 0, REELS_W, REELS_H);
     for (let i = 0; i < 3; i++) {
       const r = this.reels[i];
       const x = GAP + i * (CELL_W + GAP), y = PAD_Y;
@@ -250,6 +261,7 @@ export class ReelView {
       }
     }
     // 有効ライン表示（左右の小ランプ）
+    if (T.bare) return;
     c.fillStyle = T.lamp;
     for (let row = 0; row < 3; row++) {
       const py = PAD_Y + row * CELL_H + CELL_H / 2;

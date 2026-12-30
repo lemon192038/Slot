@@ -1,4 +1,5 @@
 // 演出差し替え: 管理画面で登録した動画・画像を、指定の演出ポイントで再生する（3機種共通）
+import type { ReelView } from './reels.ts';
 import type { Backend, EffectOverride, EffectSettings } from '../backend/types.ts';
 import { sound } from './audio.ts';
 import './styles/effects.css';
@@ -6,7 +7,7 @@ import { gameSlotKey } from './effect-slots.ts';
 export { EFFECT_SLOTS, slotKey, gameSlotKey, type EffectSlot } from './effect-slots.ts';
 
 /** 再生（管理画面のプレビューと共通）。終了・スキップで resolve */
-export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean; noSpace?: boolean; underReels?: boolean; holes?: string[] } = {}): { done: Promise<void>; stop: () => void } {
+export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image', st: EffectSettings, opts: { preview?: boolean; noSpace?: boolean; underReels?: boolean; holes?: string[]; passthrough?: boolean } = {}): { done: Promise<void>; stop: () => void } {
   const wrap = document.createElement('div');
   wrap.className = 'fx-ovr' + (st.fit === 'contain' ? ' contain' : '');
   const fade = Math.max(0, Math.min(2, st.fadeIn ?? 0.25));
@@ -41,8 +42,9 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
       const sx = host.offsetWidth / hb.width, sy = host.offsetHeight / hb.height;   // 拡大縮小表示の補正
       const W = host.offsetWidth, H = host.offsetHeight;
       let d = `M0 0H${W}V${H}H0Z`;
-      for (const el of els) {
-        const r = el.getBoundingClientRect();
+      // リールのキャンバスは3つのリールそれぞれをくり抜く（リール全体の枠は見せない）
+      const rects = els.flatMap(el => (el as HTMLElement & { __rv?: ReelView }).__rv?.reelRects() ?? [el.getBoundingClientRect()]);
+      for (const r of rects) {
         const x = (r.left - hb.left) * sx, y = (r.top - hb.top) * sy, w = r.width * sx, h = r.height * sy;
         d += `M${x.toFixed(1)} ${y.toFixed(1)}h${w.toFixed(1)}v${h.toFixed(1)}h${(-w).toFixed(1)}Z`;
       }
@@ -51,6 +53,8 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
     };
     cut(); ro = new ResizeObserver(cut); ro.observe(host);
     wrap.classList.add('holed');
+    // リール回転中は演出の下の（見えない）ストップボタンなどもそのまま押せる
+    if (opts.passthrough) wrap.style.pointerEvents = 'none';
   }
   requestAnimationFrame(() => wrap.classList.add('on'));
 
@@ -92,7 +96,8 @@ export function playMedia(host: HTMLElement, url: string, type: 'video' | 'image
 }
 
 /** 「スロットを表示」でくり抜く部分（リール・操作パネル） */
-export const SLOT_PARTS = ['.reel-window, .reel-frame', '.controls'];
+/** 台全体の演出で「スロットを表示」した時に見せる部分: 3つのリールだけ */
+export const SLOT_PARTS = ['.reels'];
 
 /** 台ごとの差し替え演出 */
 export class EffectOverrides {
@@ -133,7 +138,7 @@ export class EffectOverrides {
       // リール回転中: 液晶ならリール窓の下、台全体ならスロット部分をくり抜いて表示（どちらも目押しできる）
       const full = e.settings.scope === 'cabinet' && !!cabHost;
       const h = full
-        ? playMedia(cabHost!, url, e.media_type, e.settings, { noSpace: true, holes: SLOT_PARTS })
+        ? playMedia(cabHost!, url, e.media_type, e.settings, { noSpace: true, holes: SLOT_PARTS, passthrough: true })
         : playMedia(lcdHost, url, e.media_type, { ...e.settings, scope: 'lcd' }, { noSpace: true, underReels: true });
       this.leverFx = h; void h.done.then(() => { if (this.leverFx === h) this.leverFx = null; });
     })();
